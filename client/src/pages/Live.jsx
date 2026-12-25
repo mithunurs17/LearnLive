@@ -1,3 +1,4 @@
+import {storage} from "../session";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { LiveKitRoom, VideoConference, PreJoin } from '@livekit/components-react';
@@ -203,7 +204,7 @@ function LiveRoom({ session, user, onExit }) {
       catch { /* transient */ }
     };
     const t = setInterval(beat, 30000);
-    const onUnload = () => { try { fetch(`${base}/live/classes/${cls.id}/heartbeat`, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('ll-token')}` }, body: JSON.stringify({ sessionId, leaving: true }) }); } catch { /* ignore */ } };
+    const onUnload = () => { try { fetch(`${base}/live/classes/${cls.id}/heartbeat`, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${storage().getItem('ll-token')}` }, body: JSON.stringify({ sessionId, leaving: true }) }); } catch { /* ignore */ } };
     window.addEventListener('pagehide', onUnload);
     return () => { clearInterval(t); window.removeEventListener('pagehide', onUnload); };
   }, [cls.id, sessionId]);

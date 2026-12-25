@@ -1,13 +1,43 @@
+import {storage} from './session';
+import {Login,Connect} from './pages/Access';
+import Campus from './pages/Campus';
 import React,{useEffect,useLayoutEffect,useRef,useState}from'react';import{Link,Navigate,useNavigate,useLocation}from'react-router-dom';import Live from './pages/Live';import Analytics from './pages/Analytics';import Studio from './pages/Studio';import StudentLearning from './components/StudentLearning';import Verify from './pages/Verify';import{useDispatch,useSelector}from'react-redux';import{api,checkoutCourse}from'./api';import PaymentHistory from'./components/PaymentHistory';import{setUser,logout}from'./store';
 export default function App(){const user=useSelector(s=>s.auth.user);const dispatch=useDispatch();const nav=useNavigate();const location=useLocation();const[courses,setCourses]=useState([]);const[err,setErr]=useState('');const[refreshing,setRefreshing]=useState(false);const[enrolledCourseIds,setEnrolledCourseIds]=useState(new Set());const[enrollTick,setEnrollTick]=useState(0);const[authMode,setAuthMode]=useState('login');const[showPassword,setShowPassword]=useState(false);const[form,setForm]=useState({name:'',email:'',password:'',role:'student'});const[title,setTitle]=useState('');const[desc,setDesc]=useState('');const[price,setPrice]=useState('0');const[lessonTitle,setLessonTitle]=useState('');const[lessonUrl,setLessonUrl]=useState('');
 async function load(){try{setCourses((await api.get('/courses')).data)}catch(e){toast(e.response?.data?.error||e.message,'error')}}
-useEffect(()=>{load();if(localStorage.getItem('ll-token'))api.get('/auth/me').then(r=>dispatch(setUser(r.data.user))).catch(()=>dispatch(logout()))},[]);
+const leaving=useRef(false);
+useEffect(()=>{
+  load();
+  const token=storage().getItem('ll-token');
+  if(token)api.get('/auth/me').then(r=>{
+    if(token===storage().getItem('ll-token'))dispatch(setUser(r.data.user))
+  }).catch(e=>{if(e.response?.status!==401)toast('Session check unavailable. Refresh to retry.','error')})
+},[]);
 useEffect(()=>{if(!user||user.role!=='student'){setEnrolledCourseIds(new Set());return;}let live=true;api.get('/me/enrollments').then(r=>{if(live)setEnrolledCourseIds(new Set((r.data||[]).map(e=>String(e.course?._id||e.course))))}).catch(()=>{});return()=>{live=false}},[user?.id,user?.role,enrollTick]);
 useEffect(()=>{const bump=()=>setEnrollTick(t=>t+1);window.addEventListener('learnlive:enrollments-updated',bump);return()=>window.removeEventListener('learnlive:enrollments-updated',bump)},[]);
 useEffect(()=>{if(!location.hash)return;const id=decodeURIComponent(location.hash.slice(1));const t=setTimeout(()=>document.getElementById(id)?.scrollIntoView({behavior:'smooth',block:'start'}),60);return()=>clearTimeout(t)},[location.pathname,location.hash]);
-async function signOut(){try{await api.post('/auth/logout')}catch{}dispatch(logout());toast('Signed out.','success')}
-async function authenticate(e,mode){e.preventDefault();try{const r=await api.post(`/auth/${mode==='login'?'login':'register'}`,form);localStorage.setItem('ll-token',r.data.token);dispatch(setUser(r.data.user));toast(mode==='login'?'Signed in successfully.':'Account created successfully.','success');setForm({name:'',email:'',password:'',role:'student'});setShowPassword(false);nav('/')}catch(e){toast(e.response?.data?.error||e.message,'error')}}
+async function signOut(){
+ if(leaving.current)return;
+ leaving.current=true;
+ const token=storage().getItem('ll-token');
+ try{await api.post('/auth/logout',{}, {timeout:8000})}catch{}
+ finally{leaving.current=false}
+ if(token===storage().getItem('ll-token')){dispatch(logout());toast('Signed out.','success')}
+}
+async function authenticate(e,mode){e.preventDefault();try{const r=await api.post(`/auth/${mode==='login'?'login':'register'}`,form);storage().setItem('ll-token',r.data.token);dispatch(setUser(r.data.user));toast(mode==='login'?'Signed in successfully.':'Account created successfully.','success');setForm({name:'',email:'',password:'',role:'student'});setShowPassword(false);nav('/')}catch(e){toast(e.response?.data?.error||e.message,'error')}}
 async function createCourse(e){e.preventDefault();try{await api.post('/courses',{title,description:desc,pricePaise:Number(price),published:true,lessons:lessonTitle?[{title:lessonTitle,videoUrl:lessonUrl,order:0}]:[]});setTitle('');setDesc('');setLessonTitle('');setLessonUrl('');load();toast('Course published.','success')}catch(e){toast(e.response?.data?.error||e.message,'error')}}
+if(import.meta.env.VITE_INSTITUTIONS==='true'){
+ const path=location.pathname;
+ const campus=storage().getItem('ll-campus');
+ if(['/login','/signup','/reset','/activate'].includes(path)){
+  if(campus)return <Navigate to="/institutions" replace/>;
+  if(user&&path!=='/reset')return <Navigate to="/onboarding" replace/>;
+  return <Login key={path} mode={path.slice(1)}/>;
+ }
+ if(['/institutions','/onboarding','/access-pending'].includes(path)||path.startsWith('/dashboard/')){
+  if(campus)return <Campus/>;
+  return user?<Connect/>:<Navigate to="/login" replace/>;
+ }
+}
 const isAuthPage=location.pathname==='/login'||location.pathname==='/signup';
 if(isAuthPage&&user)return <Navigate to="/" replace/>;
 if(isAuthPage){const mode=location.pathname==='/login'?'login':'signup';return <><ToastHost/><AuthPage mode={mode} form={form} setForm={setForm} showPassword={showPassword} setShowPassword={setShowPassword} onSubmit={e=>authenticate(e,mode==='login'?'login':'register')}/></>}
@@ -18,7 +48,7 @@ const isTeacher=['instructor','admin'].includes(user?.role);const denied=<main c
 if(location.pathname==='/analytics')return <><ToastHost/>{solidNav}{isTeacher?<Analytics/>:denied}</>;
 if(location.pathname==='/studio')return <><ToastHost/>{solidNav}{isTeacher?<Studio/>:denied}</>;
 return <div className="home"><ToastHost/><Hero user={user} onLogout={signOut}/><div className="shell"><main>{user?.role==='admin'&&<section className="panel"><h2>Account administration</h2><AdminUsers/></section>}
-{user&&<section id="space" className="panel"><h2>{user.role==='student'?'Your learning space':'Instructor dashboard'}</h2>{user.role==='student'&&<StudentLearning key={user.id+':'+enrollTick}/>}{user.role==='student'&&<PaymentHistory/>}<div className="tiles"><Link to="/live" className="tile"><b>◉ Live classes</b><span>{user.role==='student'?'Join a hosted session':'Host a live session'}</span></Link>{isTeacher&&<Link to="/studio" className="tile"><b>＋ Instructor studio</b><span>Create and publish a course</span></Link>}{isTeacher&&<Link to="/analytics" className="tile"><b>↗ Earnings & analytics</b><span>Enrollment and paid sales overview</span></Link>}</div></section>}
+{user&&<section id="space" className="panel"><h2>{user.role==='student'?'Your learning space':'Instructor dashboard'}</h2>{user.role==='student'&&import.meta.env.VITE_INSTITUTIONS==='true'&&<div className="llInbox"><Link to="/institutions">Institutions · Invitations and access requests ↗</Link></div>}{user.role==='student'&&<StudentLearning key={user.id+':'+enrollTick}/>}{user.role==='student'&&<PaymentHistory/>}<div className="tiles"><Link to="/live" className="tile"><b>◉ Live classes</b><span>{user.role==='student'?'Join a hosted session':'Host a live session'}</span></Link>{isTeacher&&<Link to="/studio" className="tile"><b>＋ Instructor studio</b><span>Create and publish a course</span></Link>}{isTeacher&&<Link to="/analytics" className="tile"><b>↗ Earnings & analytics</b><span>Enrollment and paid sales overview</span></Link>}</div></section>}
 <section id="catalog"><div className="sectionHead"><div><span className="eyebrow">THE CATALOG</span><h2>Find your next skill.</h2></div><div className="catalogTools"><span>{courses.length} courses</span><button className="small" disabled={refreshing} onClick={async()=>{setRefreshing(true);await load();setRefreshing(false);toast('Course list updated.','success')}}>{refreshing?'Refreshing…':'↻ Refresh'}</button></div></div><div className="courseGrid">{courses.map(c=><article className="course" key={c._id}><div className="courseArt"><span>{(c.category||'LEARN').toUpperCase()}</span><b>0{String(c.title).length%9+1}</b></div><div className="courseBody"><small>{c.instructor?.name||'LearnLive instructor'}</small><h3>{c.title}</h3><p>{c.description||'Build practical skills with guided lessons.'}</p><div className="courseFoot"><b>{c.pricePaise?`₹${(c.pricePaise/100).toFixed(0)}`:'Free'}</b>{(!user||user.role==='student')&&<button disabled={enrolledCourseIds.has(String(c._id))} onClick={async()=>{if(!user){nav('/login');return}if(enrolledCourseIds.has(String(c._id))){toast('You are already enrolled in this course.','info');return}try{if(c.pricePaise){await checkoutCourse(c,user);setEnrolledCourseIds(prev=>new Set([...prev,String(c._id)]));toast('Payment successful! Find this course in your learning space.','success');window.dispatchEvent(new CustomEvent('learnlive:enrollments-updated'))}else{await api.post(`/courses/${c._id}/enroll`);setEnrolledCourseIds(prev=>new Set([...prev,String(c._id)]));toast('Enrolled successfully! Find this course in your learning space.','success');window.dispatchEvent(new CustomEvent('learnlive:enrollments-updated'))}}catch(e){if(e.cancelled){toast('Payment cancelled. You have not been charged.','info');return}if(e.pending){toast(e.message,'info');return}if(e.response?.status===409){setEnrolledCourseIds(prev=>new Set([...prev,String(c._id)]));toast('You are already enrolled in this course.','info')}else toast(e.response?.data?.error||e.message,'error')}}}>{enrolledCourseIds.has(String(c._id))?'✓ Enrolled':c.pricePaise?'Enroll / Pay ↗':'Enroll ↗'}</button>}</div></div></article>)}</div>{!courses.length&&<div className="empty">Your course library starts here. Instructor accounts can publish the first course.</div>}</section></main></div><SiteFooter user={user} onLogout={signOut}/></div>}
 function AdminUsers(){const [users,setUsers]=useState([]),[msg,setMsg]=useState('');async function refresh(){try{const r=await api.get('/auth/admin/users?limit=50');setUsers(r.data.users)}catch(e){setMsg(e.response?.data?.error||e.message)}}useEffect(()=>{refresh()},[]);async function update(id,change){try{await api.patch(`/auth/admin/users/${id}`,change);setMsg('Account updated. Their previous sessions have been revoked.');refresh()}catch(e){setMsg(e.response?.data?.error||e.message)}}return <div className="adminUsers">{msg&&<p className="notice">{msg}</p>}{users.map(u=><div className="adminRow" key={u.id}><div><b>{u.name}</b><p>{u.email}</p><small>{u.role} · {u.status}</small></div><div className="lessonActions"><select aria-label={"Role for "+u.email} value={u.role} onChange={e=>update(u.id,{role:e.target.value})}><option value="student">Student</option><option value="instructor">Instructor</option><option value="admin">Admin</option></select><button className="small" onClick={()=>update(u.id,{status:u.status==='active'?'disabled':'active'})}>{u.status==='active'?'Disable':'Enable'}</button></div></div>)}</div>}
 
@@ -106,6 +136,7 @@ function SiteNav({user,onLogout,solid}){
   const[open,setOpen]=useState(false);
   const teacher=['instructor','admin'].includes(user?.role);
   const links=[['Start','/'],['Courses','/#catalog'],['Live classes','/live']];
+  if(import.meta.env.VITE_INSTITUTIONS==='true')links.push(['Institutions','/institutions']);
   if(user&&!teacher)links.push(['My space','/#space']);
   if(teacher)links.push(['Studio','/studio'],['Analytics','/analytics']);
   const close=()=>setOpen(false);

@@ -8,6 +8,6 @@ export async function auth(req,res,next){
   const user=await User.findById(claims.sub).select('+tokenVersion');
   if(!user||user.status!=='active'||user.tokenVersion!==claims.ver)return res.status(401).json({error:'Session expired or account unavailable. Sign in again.'});
   req.user={id:user.id,role:user.role,name:user.name,email:user.email};next();
- }catch{return res.status(401).json({error:'Invalid or expired session'});}
+ }catch(e){if(!(e instanceof jwt.JsonWebTokenError))return res.status(503).json({error:'Session service temporarily unavailable'});return res.status(401).json({error:'Invalid or expired session'});}
 }
 export const roles=(...allowed)=>(req,res,next)=>allowed.includes(req.user?.role)?next():res.status(403).json({error:'Insufficient permissions'});

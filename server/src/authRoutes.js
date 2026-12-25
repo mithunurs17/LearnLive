@@ -3,7 +3,7 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import rateLimit from 'express-rate-limit';
-import { timingSafeEqual } from 'node:crypto';
+import { timingSafeEqual, randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
 
 import { User, BootstrapMarker } from './models.js';
@@ -21,7 +21,7 @@ const limit = rateLimit({
   }
 });
 
-const publicUser = (user) => ({
+export const publicUser = (user) => ({
   id: user.id,
   name: user.name,
   email: user.email,
@@ -30,10 +30,11 @@ const publicUser = (user) => ({
   createdAt: user.createdAt
 });
 
-const tokenFor = (user) =>
+export const tokenFor = (user) =>
   jwt.sign(
     {
       sub: user.id,
+      jti: randomUUID(),
       ver: user.tokenVersion || 0
     },
     process.env.JWT_SECRET,

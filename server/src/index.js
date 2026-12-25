@@ -6,9 +6,10 @@ app.post('/api/payments/webhook',express.raw({type:'*/*',limit:'1mb'}),webhookHa
 app.use(express.json({limit:'1mb'}));app.use('/api',rateLimit({windowMs:60000,limit:120}));
 if(!process.env.MONGODB_URI||!process.env.JWT_SECRET||process.env.JWT_SECRET.length<32)throw new Error('MONGODB_URI and a JWT_SECRET of at least 32 characters are required');
 await mongoose.connect(process.env.MONGODB_URI);
+if(process.env.INSTITUTIONS_ENABLED==='true'){const {default:campus,verifyIndexes}=await import('./campus.js');await verifyIndexes();app.use('/api',campus)}
 await Promise.allSettled([LiveClass.syncIndexes(),LiveAttendance.syncIndexes()]);
 process.on('unhandledRejection',e=>console.error('Unhandled rejection:',e));
-const redis=new IORedis(process.env.REDIS_URL||'redis://127.0.0.1:6379',{maxRetriesPerRequest:null});const videoQueue=new Queue('video-processing',{connection:redis});app.locals.videoQueue=videoQueue;
+if(process.env.NODE_ENV!=="test"){const redis=new IORedis(process.env.REDIS_URL||'redis://127.0.0.1:6379',{maxRetriesPerRequest:null});const videoQueue=new Queue('video-processing',{connection:redis});app.locals.videoQueue=videoQueue;}
 // Convenience: run the transcoder inside the API process (no separate `npm run worker` needed).
 if(process.env.EMBED_VIDEO_WORKER==='true')await import('./workers/videoWorker.js');
 
@@ -40,4 +41,5 @@ app.get('/api/instructor/analytics',auth,roles('instructor','admin'),async(req,r
 // Payments (checkout, verify, webhook, refunds) and instructor earnings live in paymentRoutes.js
 // Legacy open /live/token removed: joining is now authorized per scheduled class in liveRoutes.js
 app.use((err,req,res,next)=>{console.error(err);res.status(500).json({error:'Unexpected server error'})});
-const port=process.env.PORT||4000;app.listen(port,()=>console.log(`LearnLive API listening on ${port}`));
+export default app;
+if(process.env.NODE_ENV!=="test"){const port=process.env.PORT||4000;app.listen(port,()=>console.log(`LearnLive API listening on ${port}`));}

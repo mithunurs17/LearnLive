@@ -1,3 +1,5 @@
+import {storage} from "./session";
+import {store,logout} from './store';
 import axios from 'axios';
 
 // ---- API client ----
@@ -10,8 +12,9 @@ const baseURL = raw
 export const api = axios.create({ baseURL });
 
 api.interceptors.request.use(config => {
-  const token = localStorage.getItem('ll-token');
-  if (token) config.headers.Authorization = `Bearer ${token}`;
+  const token = storage().getItem('ll-token');
+  if (token && !config.skipPublicAuth) config.headers.Authorization = `Bearer ${token}`;
+  config.sessionToken=config.skipPublicAuth?null:token;
   return config;
 });
 
@@ -83,3 +86,9 @@ export async function checkoutCourse(course, user) {
     checkout.open();
   });
 }
+api.interceptors.response.use(undefined,error=>{
+  const token=error.config?.sessionToken;
+  if(error.response?.status===401 && token && token===storage().getItem('ll-token')
+    && !['/auth/login','/auth/register'].includes(error.config.url)) store.dispatch(logout());
+  return Promise.reject(error);
+});
