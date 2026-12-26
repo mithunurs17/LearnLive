@@ -686,7 +686,7 @@ function inviteRoutes(prefix, platform) {
             );
           const entry = await Roster.findOneAndUpdate(
             { institution, studentId, user: null },
-            { $set: { label: name.parse(data.label) } },
+            { $set: { label: name.parse(data.label) }, $unset: { grade: 1 } },
             { upsert: true, new: true, session },
           );
           roster = entry.id;
@@ -901,6 +901,12 @@ router.post(
         { session },
       );
       check(row);
+      if (row.role === 'teacher') {
+        await Institution.updateOne({ _id: institution }, {
+          $pull: { tutors: { teacher: row.user }, periods: { teacher: row.user } },
+          $inc: { classVersion: 1 },
+        }, { session });
+      }
       await Roster.updateMany(
         { institution, user: row.user },
         { user: null, revoked: true },

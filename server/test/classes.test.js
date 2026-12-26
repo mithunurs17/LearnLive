@@ -1,0 +1,139 @@
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import m from 'mongoose';
+import jwt from 'jsonwebtoken';
+import bcrypt from 'bcryptjs';
+import { randomUUID } from 'node:crypto';
+
+assert.match(process.env.TEST_MONGO || '', /^mongodb:\/\/127\.0\.0\.1:\d+$/);
+Object.assign(process.env, {
+  NODE_ENV: 'test',
+  MONGODB_URI: process.env.TEST_MONGO + '/test_' + randomUUID(),
+  JWT_SECRET: randomUUID(),
+  LIVEKIT_API_KEY: 'fake',
+  LIVEKIT_API_SECRET: randomUUID(),
+  LIVEKIT_URL: 'wss://example.invalid',
+  EMBED_VIDEO_WORKER: 'false',
+  INSTITUTIONS_ENABLED: 'true',
+  CAMPUS_DELIVERY: 'test',
+});
+import { execFileSync } from 'node:child_process';
+{
+  for (const mode of ['apply', 'owner'])
+    execFileSync(process.execPath, ['src/campusOperator.js', mode], {
+      env: {
+        ...process.env,
+        CAMPUS_OWNER_EMAIL: 'owner@example.org',
+        CAMPUS_OWNER_PASSWORD: 'TestingOnlyPass123',
+      },
+    });
+}
+const { default: app } = await import('../src/index.js');
+const server = app.listen(0, '127.0.0.1');
+await new Promise((resolve) => server.once('listening', resolve));
+after(async () => {
+  server.close();
+  await m.connection.dropDatabase();
+  await m.disconnect();
+});
+async function call(path, token, status = 200, body) {
+  const r = await fetch('http://127.0.0.1:' + server.address().port + '/api/' + path, {
+    method: body ? 'POST' : 'GET',
+    headers: {
+      'x-forwarded-for': path.startsWith('platform')
+        ? '192.0.2.1'
+        : path.startsWith('institutions')
+          ? '192.0.2.2'
+          : '192.0.2.3',
+      ...(token ? { authorization: 'Bearer ' + token } : {}),
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+  const data = await r.text();
+  assert.equal(r.status, status, path + ' ' + r.status + ' ' + (r.ok ? '' : data.slice(0, 120)));
+  return data && r.headers.get('content-type')?.includes('json') ? JSON.parse(data) : null;
+}
+const { CampusUser, Institution, Membership, Roster } = await import('../src/campusModels.js');
+test('student onboarding, class assignments, timetable and tenant boundaries', async () => {
+  const school = await Institution.create({ name: 'School', code: 'LL01', activatedAt: new Date() });
+  await Institution.collection.updateOne({_id:school._id},{$unset:{tutors:1,periods:1,classVersion:1}});
+  const path = 'institutions/' + school.id;
+  const base = path + '/classes';
+  async function person(name, role, institution = school.id) {
+    const user = await CampusUser.create({
+      name,
+      login: name + '@example.org',
+      passwordHash: await bcrypt.hash('FakePassword23', 4),
+      verifiedAt: new Date(),
+    });
+    if (role)
+      await Membership.create({ institution, user: user.id, role, start: new Date(), status: 'active' });
+    const token = jwt.sign({ sub: user.id, ver: user.tokenVersion }, process.env.JWT_SECRET, {
+      issuer: 'learnlive-institutions',
+      audience: 'campus',
+    });
+    return { id: user.id, token, login: user.login };
+  }
+  const p = await person('Principal', 'principal'),
+    a = await person('Alice', 'teacher'),
+    b = await person('Brian', 'teacher'),
+    s = await person('Student'),
+    other = await person('Other', 'teacher', new m.Types.ObjectId());
+  const post = (url, user, body, status = 200) => call(url, user.token, status, body);
+  const view = (user) => call(base, user.token);
+  const initial = await view(p);
+  assert.equal(initial.teachers.length, 2);
+  assert.deepEqual(initial.tutors, []);
+  await post(base+'/assign',a,{grade:7,teacher:a.id},403);
+  await post(base+'/assign',p,{grade:'7',teacher:a.id});
+  assert.equal((await view(p)).tutors.find(t=>t.grade===7).name,'Alice');
+  await post(base+'/assign',p,{grade:7,teacher:null});
+  const join = { code: school.code, studentId: 'ST01', role: 'student' };
+  await Roster.create({
+    institution: school.id,
+    studentId: join.studentId,
+    email: s.login,
+    label: 'Grade 5 A',
+  });
+  await post('access/join', s, join, 400);
+  await post('access/join', s, { ...join, grade: 13 }, 400);
+  assert.equal((await post('access/join', s, { ...join, grade: '5' })).state, 'pending');
+  assert.equal((await view(a)).requests.length, 0);
+  assert.deepEqual((await view(p)).unassigned, [5]);
+  assert.equal((await view(a)).unassigned, undefined);
+  const assign = (user, teacher, status) =>
+    post(base + '/assign', user, { grade: 5, teacher: teacher.id }, status);
+  await assign(a, b, 403);
+  await assign(p, other, 403);
+  await assign(p, a);
+  assert.deepEqual((await view(p)).unassigned, []);
+  const request = (await view(a)).requests[0]._id;
+  assert.equal((await call(path + '/admissions', p.token)).requests.length, 0);
+  const approve = (user, status) =>
+    post(path + '/review', user, { request, decision: 'approve' }, status);
+  await approve(p, 403);
+  await approve(b, 403);
+  await assign(p, b);
+  await approve(a, 403);
+  await approve(b);
+  assert.equal((await view(s)).ownGrade, 5);
+  const slot = { grade: 5, day: 1, start: '09:00', end: '10:00', subject: 'Math' };
+  const add = (user, changes = {}, status) =>
+    post(base + '/period', user, { ...slot, ...changes }, status);
+  await add(s, {}, 403);
+  await add(other, {}, 403);
+  await add(a);
+  await add(b, { start: '09:30' }, 409);
+  await add(a, { grade: 6 }, 409);
+  await add(b, { grade: 6 });
+  const periods = (await view(s)).periods;
+  assert.equal(periods.length, 1);
+  assert.equal(periods[0].subject, 'Math');
+  await post(base + '/period', b, { remove: periods[0]._id }, 403);
+  await post(base + '/period', a, { remove: periods[0]._id });
+  assert.equal((await view(s)).periods.length, 0);
+  await post(path + '/revoke', p, { member: (await Membership.findOne({ user: b.id })).id });
+  assert.equal((await view(p)).tutors.length, 0);
+  assert.equal((await view(p)).periods.length, 0);
+});

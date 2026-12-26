@@ -1,5 +1,6 @@
+import { Classes, GradeSelect, ClassTeachers } from "./Classes";
 import { storage, clearSession } from '../session';
-import { Onboarding, Admissions } from './Access';
+import { Onboarding, Admissions, Decision } from './Access';
 import { useNavigate } from 'react-router-dom';
 import React, { useEffect, useState, useRef } from 'react';
 import { Link } from 'react-router-dom';
@@ -38,11 +39,11 @@ function Overview({ me, data, choose, selected }) {
         ? [
             [data.roster?.label || '—', 'Class or batch'],
             [data.roster?.studentId || '—', 'Student ID'],
-            [data.offer ? 1 : 0, 'Principal invitations'],
+            [data.classes?.periods.length ?? '—', 'Weekly lessons'],
           ]
         : data?.role === 'teacher'
           ? [
-              [me.schools.filter((s) => s.role === 'teacher').length, 'Teaching memberships'],
+              [data.classes?.requests.length ?? '—', 'Student requests'],
               [me.schools.find((s) => s._id === selected)?.code, 'Institution code'],
               [new Date(data.joinedAt).toLocaleDateString('en-IN'), 'Member since'],
             ]
@@ -125,7 +126,7 @@ function Invite({ owner, submit, principals = [] }) {
       {role === 'student' && (
         <>
           <Field label="Student ID or USN" name="studentId" pattern="[A-Za-z0-9_\-]{2,32}" />
-          <Field label="Class, section or batch" name="label" placeholder="Grade 5 A" />
+          <GradeSelect name="label" />
           <small>
             Students using a family mobile sign in with the institution code and ID, for example
             SPS/1042.
@@ -147,6 +148,23 @@ export default function Campus() {
     [message, note] = useState('');
   const [search, setSearch] = useState('');
   const serial = useRef(0);
+  const [classState, setClassState] = useState({});
+  async function loadClasses(id, valid) {
+    try {
+      const info = await request('/institutions/' + id + '/classes');
+      if (!Array.isArray(info?.tutors) || !Array.isArray(info?.periods) || !Array.isArray(info?.teachers))
+        throw Error('Unexpected class response');
+      if (valid()) setClassState({id, info});
+    } catch (err) {
+      const status = err.response?.status;
+      const failure = status === 404 && err.response?.data?.error ? 'This institution is unavailable. Refresh your institutions or check its status with the super admin.'
+        : status === 404 ? 'The running API is missing the class route. Restart the updated server and check the frontend API address.'
+        : status === 403 ? 'Principal access is required for this institution.'
+        : status === 401 ? 'Session expired. Sign in again.'
+        : 'Could not load class teachers. Check the API connection and retry.';
+      if (valid()) setClassState({id, failure});
+    }
+  }
   function clear() {
     serial.current++;
     clearSession();
@@ -179,30 +197,42 @@ export default function Campus() {
   }
   async function refresh(valid, choice = selected) {
     sessionStorage.removeItem('ll-focus');
+    setClassState({});
     setData(null);
     setMine(null);
     const person = await request('/institutions');
     const list = person.owner ? await request('/platform') : person;
     if (!valid()) return;
-    const inbox = person.owner ? null : await request('/access/mine');
-    if (!valid()) return;
-    setMine(inbox);
     const school = list.schools.find((x) => x._id === choice) || list.schools.find((x) => x.role === 'principal') || list.schools[0];
     setMe({ ...person, ...list });
     if (school?._id !== selected) setSearch('');
     select(school?._id || '');
+    const isPrincipal = !person.owner && school?.role === 'principal';
+    const inboxPromise = person.owner ? null : request('/access/mine');
+    if (isPrincipal) {
+      void loadClasses(school._id, valid);
+      inboxPromise.then(result => { if (valid()) setMine(result); }, () => {
+        if (valid()) note('Invitations could not load. Select Refresh to retry.');
+      });
+    }
+    const inbox = isPrincipal ? null : await inboxPromise;
+    if (!valid()) return;
+    if (!isPrincipal) setMine(inbox);
     if (school && !person.owner) {
       const detail = await request('/institutions/' + school._id);
-      if (detail.role === 'principal') {
-        try {
-          detail.admissions = await request('/institutions/' + school._id + '/admissions');
-        } catch (err) {
-          if ([401, 403].includes(err.response?.status)) throw err;
-          detail.admissionsUnavailable = true;
-        }
-      }
       if (valid()) {
         setData(detail);
+        if (detail.role === 'principal') {
+          request('/institutions/' + school._id + '/admissions').then(
+            admissions => { if (valid()) setData(prev => ({...prev, admissions})); },
+            () => { if (valid()) setData(prev => ({...prev, admissionsUnavailable:true})); }
+          );
+        } else {
+          request('/institutions/' + school._id + '/classes').then(
+            classes => { if (valid()) setData(prev => ({...prev, classes})); },
+            () => { if (valid()) setData(prev => ({...prev, classesUnavailable:true})); }
+          );
+        }
         nav('/dashboard/' + (detail.role === 'teacher' ? 'instructor' : detail.role), { replace: true });
       }
     } else if (valid()) {
@@ -286,11 +316,17 @@ export default function Campus() {
                 principal: 'Principal dashboard',
                 student: 'Student dashboard',
                 teacher: 'Instructor dashboard',
-              }[data?.role] || 'My institutions'}
+              }[data?.role || school?.role] || 'My institutions'}
         </h1>
         <p role="status">{busy ? 'Working…' : message}</p>
         <fieldset disabled={busy}>
           <>
+            {!me?.owner && school?.role === 'principal' && (
+              <ClassTeachers key={'assign-'+selected} school={school} save={save}
+                info={classState.id === selected ? classState.info : null}
+                failure={classState.id === selected ? classState.failure : null}
+                retry={() => task(refresh)} />
+            )}
             {me && (
               <Overview
                 me={me}
@@ -329,6 +365,10 @@ export default function Campus() {
             {mine && (
               <Onboarding mine={mine} save={save} request={request} reload={reload} joined={!!school} />
             )}
+            {data?.role === 'principal' && classState.id === selected && classState.info &&
+              <Classes key={'schedule-'+selected} data={{...data, classes:classState.info}} path={path} save={save} Decision={Decision} />}
+            {data?.classes && <Classes key={'schedule-'+selected} data={data} path={path} save={save} Decision={Decision} />}
+            {data?.classesUnavailable && <p role="status">Class information could not load. Select Refresh to retry.</p>}
             {data?.admissionsUnavailable && <p role="status">Admissions could not load. Select Refresh to retry.</p>}
             {data?.admissions && (
               <Admissions

@@ -1,3 +1,4 @@
+import { GradeSelect } from "./Classes";
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
@@ -303,7 +304,7 @@ export function Connect() {
   );
 }
 
-function Decision({ row, save, path }) {
+export function Decision({ row, save, path }) {
   const [choice, set] = useState(row.state === 'otp' ? 'cancel' : 'approve');
   return (
     <form
@@ -319,6 +320,7 @@ function Decision({ row, save, path }) {
       {row.role === 'teacher' ? (
         <dl>
           {Object.entries({
+            'Requested class': row.grade ? 'Class ' + row.grade : 'Not specified',
             Employee: row.employeeId,
             Department: row.department,
             Qualification: row.qualification,
@@ -333,7 +335,7 @@ function Decision({ row, save, path }) {
           ))}
         </dl>
       ) : (
-        <span>Student ID · {row.studentId}</span>
+        <span>Class {row.grade} · Student ID {row.studentId}</span>
       )}
       {row.state === 'otp' ? (
         <p>Approved · email verification pending</p>
@@ -353,10 +355,7 @@ function Decision({ row, save, path }) {
           <input required name="reason" />
         </label>
       ) : row.role === 'student' ? (
-        <label>
-          Class or batch
-          <input name="label" required />
-        </label>
+        <small>Approval enrolls this student in Class {row.grade}.</small>
       ) : (
         <small>
           Check employment details before approving. A verification code goes to the account email.
@@ -507,6 +506,8 @@ function Join({ save, draft, login }) {
           <option value="teacher">Instructor</option>
         </select>
       </label>
+      <GradeSelect defaultValue={fields.grade || ''} />
+      <small>{role === 'student' ? 'Your class teacher will review your request.' : 'Choose your preferred class. Add individual subjects and lesson times after approval.'}</small>
       {role === 'student' ? (
         <label>
           Student ID or USN
@@ -611,20 +612,29 @@ function InstitutionEmail({request,reload,login}) {
   return <form onSubmit={e=>{e.preventDefault();verify(values(e))}}>
     <h2>Email verification</h2>
     <strong>{login}</strong>
-    <p>Verify your email to view private invitations or match a student roster automatically. You can request manual approval without verifying.</p>
+    <p>Verify your email to view private invitations. Student requests go to the assigned class teacher.</p>
     {sent && codeField}
     <button disabled={busy}>{busy?'Please wait…':sent?'Confirm email':'Verify institution email'}</button>
     {sent&&<button type="button" className="minor" disabled={busy} onClick={()=>verify({})}>Resend after 60 seconds</button>}
     <span role="status">{msg}</span>
   </form>;
 }
-export function Onboarding({ mine, save, request, reload }) {
+export function Onboarding({ mine, save, request, reload, joined }) {
+  const [showJoin, setShowJoin] = useState(false);
+  const waiting = mine.requests.some(r => r.state === 'otp' || (r.state === 'pending' && (r.role === 'teacher' || r.grade)));
+  const active = joined || (waiting && !mine.requests.some(r => r.state === 'changes requested'));
+  const attention = mine.pendingInvitation || mine.invites.length || mine.requests.some(r => r.state === 'otp' || r.state === 'changes requested');
+  const [open, setOpen] = useState(Boolean(attention));
   return (
     <>
     <Created />
-    <section className="llJoin">
+    {joined && <div className="llTools">
+      <button type="button" className="minor" onClick={()=>setOpen(v=>!v)} aria-expanded={open}>Invitations &amp; requests {mine.invites.length || ''}</button>
+      <button type="button" className="minor" onClick={()=>setShowJoin(v=>!v)}>{showJoin ? 'Close application' : 'Request other access'}</button>
+    </div>}
+    {(!joined || open || showJoin) && <section className="llJoin">
       <div className="llAdmissions">
-        <Join save={save} login={mine.login} />
+        {(!active || showJoin) && <Join save={save} login={mine.login} />}
         <div>
           {mine.verified ? <><h2>Email verification</h2><p>Verified · {mine.login}</p></> :
             <InstitutionEmail login={mine.login} request={request} reload={reload}/>}
@@ -641,14 +651,15 @@ export function Onboarding({ mine, save, request, reload }) {
               <Verify item={r} key={r._id} request={request} reload={reload} />
             ) : (
               <article key={r._id}>
-                {r.school} · {r.role === 'teacher' ? 'Instructor' : r.role} · {r.state}
+                {r.school} · {r.role === 'teacher' ? 'Instructor' : r.role} {r.grade && '· Class ' + r.grade} · {r.state}
+                {r.state === 'pending' && r.role === 'student' && <small>{r.grade ? 'Awaiting class teacher review' : 'Submit again with your class.'}</small>}
                 {r.reason && <p>{r.reason} · Correct your details and submit again.</p>}
               </article>
             ),
           )}
         </div>
       </div>
-    </section>
+    </section>}
     </>
   );
 }

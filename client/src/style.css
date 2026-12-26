@@ -503,3 +503,26 @@ a.tile:hover{translate:0 -6px;border-color:var(--line-strong);box-shadow:var(--s
 @media(max-width:640px){.adminRow{align-items:flex-start;flex-direction:column}.accountForm{grid-template-columns:minmax(0,1fr)}.accountForm .passwordField{grid-column:auto}.quizOptionEditorGrid{grid-template-columns:1fr}.studioQuizCard{align-items:flex-start;flex-direction:column}.toastViewport{right:16px}.liveFormRow{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 @media(max-width:560px){.ctaPill{padding-left:18px}.ctaPill>span{white-space:normal;font-size:13px;line-height:1.3}.btnStart{padding:11px 20px}}
+
+/* Shared LearnLive surfaces */
+:root { --ll-radius: 20px; --ll-rule: color-mix(in srgb, var(--accent-2) 14%, var(--line)); }
+.shell :is(.panel,.courseCard,.card), .home .llInbox {
+  border: 1px solid var(--ll-rule);
+  background: linear-gradient(135deg,var(--surface),var(--surface-2)),var(--bg);
+  border-radius: var(--ll-radius);
+  color:var(--ink);
+}
+.home .llInbox a {color:var(--accent-ink); font-weight:600;}
+.shell :is(h1,h2,h3), .sectionHead h2 {letter-spacing:-.035em;text-wrap:balance}
+.shell :is(input,textarea,select):not([type=radio],[type=checkbox],[type=range]) {
+  border-radius:12px; border-color:var(--line);background-color:var(--field);color:var(--ink);
+}
+.shell :is(button,a,input,textarea,select):focus-visible,.sxNav a:focus-visible {
+  outline: 2px solid var(--accent-ink);outline-offset:3px;
+}
+.shell table {font-variant-numeric:tabular-nums}
+.shell th {color:var(--accent-ink);font-weight:600}
+.shell td,.shell th {border-color:var(--line)}
+.shell .panel h2:first-child {margin-top:0}
+.shell .eyebrow {letter-spacing:.13em;color:var(--accent-ink)}
+@media(max-width:640px){.shell .panel{padding:16px}.shell .sectionHead{flex-wrap:wrap;gap:14px}}

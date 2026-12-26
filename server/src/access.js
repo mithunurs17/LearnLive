@@ -1,3 +1,4 @@
+import { classes, currentTerm, grade, lockSchool, rosterGrade } from './classes.js';
 import { z } from 'zod';
 import { parse } from 'csv-parse/sync';
 import { readSheet } from 'read-excel-file/node';
@@ -21,10 +22,11 @@ const studentId = z
 const importRow = z.strictObject({ studentId, name: text, label: text, email });
 const headers = ['studentId', 'name', 'label', 'email'];
 const form = z.discriminatedUnion('role', [
-  z.strictObject({ code: studentId, role: z.literal('student'), studentId }),
+  z.strictObject({ code: studentId, role: z.literal('student'), studentId, grade }),
   z.strictObject({
     code: studentId,
     role: z.literal('teacher'),
+    grade,
     employeeId: text,
     department: text,
     qualification: text,
@@ -91,7 +93,7 @@ export function access(
       const requests = await AccessRequest.find({ user: actor.id })
         .sort('-updatedAt')
         .limit(100)
-        .select('institution role state reason updatedAt');
+        .select('institution role grade state reason updatedAt');
       const inviteFilter = {
         login: actor.login,
         state: 'pending',
@@ -152,29 +154,13 @@ export function access(
           409,
           'Already a member',
         );
-        check(
-          !(await AccessRequest.exists({ institution, user, open: true }).session(session)),
-          409,
-          'You already have an open request.',
-        );
-        if (input.role === 'student' && !current && actor.unified && actor.verifiedAt) {
-          const roster = await Roster.findOneAndUpdate(
-            {
-              institution,
-              studentId: input.studentId,
-              user: null,
-              email: actor.login,
-              revoked: { $ne: true },
-            },
-            { $set: { user } },
-            { session },
-          );
-          if (roster) {
-            await grant(session, actor, institution, 'student');
-            await audit(session, user, 'roster.matched', institution, roster.id);
-            return { state: 'granted', institution };
-          }
+        // Older pending applications have no class. Allow a single replacement.
+        if (input.role === 'student') {
+          await AccessRequest.updateOne({ institution, user, open: true, role: 'student', grade: null },
+            { $set: { open: false, state: 'superseded' } }, { session });
         }
+        check(!(await AccessRequest.exists({ institution, user, open: true }).session(session)),
+          409, 'You already have an open request.');
         const [row] = await AccessRequest.create(
           [{ ...input, institution, user, open: true, state: 'pending' }],
           { session },
@@ -288,13 +274,14 @@ export function access(
       return { institution, token: changed ? await updatedToken(actor) : undefined };
     }),
   );
+  classes(router, { run, check, tx, audit, principal, id });
   const base = '/institutions/:school';
   router.get(
     base + '/admissions',
     run(async ({ actor, params }) => {
       const institution = id.parse(params.school);
       await principal(actor, institution, null);
-      const requests = await AccessRequest.find({ institution, open: true })
+      const requests = await AccessRequest.find({ institution, open: true, role: 'teacher' })
         .populate({ path: 'user', model: CampusUser, select: 'name contact' })
         .sort('createdAt');
       const school = await Institution.findById(institution);
@@ -321,8 +308,7 @@ export function access(
         })
         .parse(body);
       const { applicant, row, school } = await tx(async (session) => {
-        await principal(actor, institution, session);
-        const school = await activeSchool(institution, session);
+        const school = await lockSchool(institution, session, check);
         const row = await AccessRequest.findOne({
           _id: request,
           institution,
@@ -330,6 +316,12 @@ export function access(
           state: decision === 'cancel' ? 'otp' : 'pending',
         }).session(session);
         check(row);
+        if (row.role === 'teacher') await principal(actor, institution, session);
+        else {
+          check(school.tutors.some(t => t.grade === row.grade && t.teacher.equals(actor.id)) &&
+            await Membership.exists({ institution, user: actor.id, role: 'teacher', ...currentTerm() }).session(session),
+            403, 'Only the assigned class teacher can review this request.');
+        }
         const applicant = await CampusUser.findOne({ _id: row.user, status: 'active' }).session(session);
         check(applicant);
         row.decisionBy = actor.id;
@@ -345,9 +337,9 @@ export function access(
             session,
           );
           check(
-            !existing?.user && (!existing?.email || existing.email === applicant.login),
+            (!rosterGrade(existing) || rosterGrade(existing) === row.grade) && !existing?.user && (!existing?.email || existing.email === applicant.login),
             409,
-            'Student ID already assigned or reserved for another email.',
+            'Student ID already assigned or reserved for another email or class.',
           );
           check(
             !(await Invitation.exists({
@@ -365,7 +357,8 @@ export function access(
             {
               $set: {
                 user: applicant.id,
-                label: text.parse(label),
+                label: existing?.label || 'Class ' + row.grade,
+                grade: row.grade,
                 email: applicant.login,
                 revoked: false,
                 name: applicant.name,

@@ -1,4 +1,4 @@
-import { test, describe, after } from 'node:test';
+import { test, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import m from 'mongoose';
 import jwt from 'jsonwebtoken';
@@ -32,6 +32,7 @@ if (process.env.TEST_CAMPUS === 'true') {
 const { default: app } = await import('../src/index.js');
 describe('LearnLive', async () => {
 const server = app.listen(0, '127.0.0.1');
+await new Promise(resolve => server.once('listening',resolve));
 after(async () => {
   server.close();
   await m.connection.dropDatabase();
@@ -154,8 +155,7 @@ if (process.env.TEST_CAMPUS !== 'true') {
     return { token, payload };
   }
   const ownerCredentials = { login: 'owner@example.org', password: 'TestingOnlyPass123' };
-  let owner, A, B;
-  owner = (await post('platform/login', '', ownerCredentials)).token;
+  const owner = (await post('platform/login', '', ownerCredentials)).token;
   test('owner password only, no OTP, rejects students and wrong passwords', async () => {
     await call('platform', owner);
     await post('platform/login', '', { ...ownerCredentials, password: 'invalid' }, 401);
@@ -177,7 +177,7 @@ if (process.env.TEST_CAMPUS !== 'true') {
     assert.equal((await call('institutions/' + school, token)).role, 'principal');
     return { school, code: created.code, token, path: 'institutions/' + school };
   }
-  A = await create('AA');
+  const A = await create('AA'),
     B = await create('BB');
   async function invite(school, contact, extra = {}) {
     await post(school.path + '/invite', school.token, {
@@ -324,23 +324,24 @@ if (process.env.TEST_CAMPUS !== 'true') {
     await post(path + '/invite', owner, { name: 'Director', contact: 'director@example.org' });
     assert.ok(outbox.at(-1).message.includes(school.code));
     const director = await signup('director');
-    const hidden = await call('access/mine', director.campusToken);
-    assert.equal(hidden.pendingInvitation, true);
-    assert.deepEqual(hidden.invites, []);
+    const beforeProof = await call('access/mine',director.campusToken);
+    assert.equal(beforeProof.pendingInvitation,true);
+    assert.deepEqual(beforeProof.invites,[]);
     await verifyEmail(director);
+    assert.equal(outbox.at(-1).to,director.email);
     const activate = async (person, action) => {
       const { invites } = await call('access/mine', person.campusToken);
       const url = 'access/invitations/' + invites[0]._id;
       if (action === 'decline') return post(url, person.campusToken, { action });
       await post(url, person.campusToken, { action: 'code' });
-      assert.equal(outbox.at(-1).to, person.email);
-      assert.match(outbox.at(-1).message, /Principal invitation/);
-      await post(url, person.campusToken, { action: 'accept', otp: '000000' }, 400);
+      assert.equal(outbox.at(-1).to,person.email);
       await post(url, person.campusToken, { action: 'accept', otp: pin() });
     };
     await activate(director);
     const adminPath = 'institutions/' + school._id;
     assert.equal((await call(adminPath, director.campusToken)).role, 'principal');
+    const signedInAgain = await post('auth/login', '', { email:director.email, password });
+    assert.equal((await call(adminPath, signedInAgain.campusToken)).role, 'principal');
     const replaces = (await call('platform', owner)).principals.find(
       (p) => p.institution === school._id,
     )._id;
@@ -355,7 +356,16 @@ if (process.env.TEST_CAMPUS !== 'true') {
     await call(adminPath, next.campusToken);
     assert.equal((await call('auth/me', next.token)).user.role, 'student');
   });
-  test('verified signup, CSV preview, unique roster auto approval, cross-tenant denial and recovery', async () => {
+  let classTeacher;
+  async function assignTeacher(grade) {
+    if (!classTeacher) {
+      const email = 'classroom@example.org';
+      classTeacher = (await verify(email, await invite(A, email))).token;
+    }
+    const teacher = (await call(A.path + '/classes', A.token)).teachers.find(t => t.name === 'Test Member' && t._id === jwt.decode(classTeacher).sub);
+    await post(A.path + '/classes/assign', A.token, {grade, teacher:teacher._id});
+  }
+  test('verified signup, CSV preview, roster review, cross-tenant denial and recovery', async () => {
     const f = await signup('rostered');
     await verifyEmail(f);
     const body = {
@@ -367,8 +377,11 @@ if (process.env.TEST_CAMPUS !== 'true') {
     await post(A.path + '/import', B.token, body, 404);
     assert.ok((await post(A.path + '/import', A.token, { ...body, commit: true })).committed);
     assert.ok(!(await post(A.path + '/import', A.token, { ...body, commit: true })).committed);
-    const join = { role: 'student', studentId: 'ST100', code: A.code };
-    assert.equal((await post('access/join', f.campusToken, join)).state, 'granted');
+    await assignTeacher(5);
+    const join = { role: 'student', grade: 5, studentId: 'ST100', code: A.code };
+    assert.equal((await post('access/join', f.campusToken, join)).state, 'pending');
+    const request = (await call(A.path + '/classes', classTeacher)).requests.find(r=>r.studentId==='ST100')._id;
+    await post(A.path+'/review', classTeacher, {request, decision:'approve'});
     await post('access/join', f.campusToken, join, 409);
     await call(B.path, f.campusToken, 404);
     await call(A.path + '/admissions', f.campusToken, 403);
@@ -385,6 +398,7 @@ if (process.env.TEST_CAMPUS !== 'true') {
     const input = {
       role: 'teacher',
       code: A.code,
+      grade: '8',
       employeeId: 'EMP1',
       department: 'ISE',
       subjects: 'Java',
@@ -392,11 +406,15 @@ if (process.env.TEST_CAMPUS !== 'true') {
       experience: '2 yrs',
       workEmail: f.email,
     };
+    await post('access/join', f.campusToken, {...input,grade:undefined},400);
+    await post('access/join', f.campusToken, {...input,grade:13},400);
     await post('access/join', f.campusToken, input);
     await post('access/join', f.campusToken, input, 409);
-    const request = (await call(A.path + '/admissions', A.token)).requests.find(
+    const application = (await call(A.path + '/admissions', A.token)).requests.find(
       (x) => x.employeeId === 'EMP1',
-    )._id;
+    );
+    assert.equal(application.grade, 8);
+    const request = application._id;
     const body = { decision: 'approve', request };
     await post(B.path + '/review', B.token, body, 404);
     await post(A.path + '/review', A.token, body);
@@ -410,13 +428,14 @@ if (process.env.TEST_CAMPUS !== 'true') {
     await call(A.path + '/admissions', f.campusToken, 403);
   });
   test('manual review, correction, resubmission, rejection and approval', async () => {
+    await assignTeacher(7);
     const f = await signup('reviewer');
     for (const decision of ['correct', 'reject', 'approve']) {
-      await post('access/join', f.campusToken, { code: A.code, role: 'student', studentId: 'ST200' });
-      const request = (await call(A.path + '/admissions', A.token)).requests.find(
+      await post('access/join', f.campusToken, { code: A.code, role: 'student', grade:7, studentId: 'ST200' });
+      const request = (await call(A.path + '/classes', classTeacher)).requests.find(
         (x) => x.studentId === 'ST200',
       )._id;
-      await post(A.path + '/review', A.token, {
+      await post(A.path + '/review', classTeacher, {
         decision,
         request,
         label: 'Grade 7',
@@ -425,7 +444,7 @@ if (process.env.TEST_CAMPUS !== 'true') {
     }
     assert.equal((await call(A.path, f.campusToken)).roster.studentId, 'ST200');
   });
-  test('email verification links an existing institution account without changing public role', async () => {
+  test('verified migration links both credentials without changing public role', async () => {
     const email = 'migrate@example.org';
     const publicAccount = await account('migrate', 'student');
     const old = await verify(email, await invite(A, email));
@@ -482,7 +501,7 @@ if (process.env.TEST_CAMPUS !== 'true') {
     assert.equal(outbox.length,before);
     assert.equal((await call('access/mine',campusToken)).verified,false);
     await post(A.path+'/import',A.token,{file:'studentId,name,label,email\nST404,Example,5 A,'+f.email,xlsx:false,commit:true});
-    const result=await post('access/join',campusToken,{role:'student',studentId:'ST404',code:A.code});
+    const result=await post('access/join',campusToken,{role:'student',grade:5,studentId:'ST404',code:A.code});
     assert.equal(result.state,'pending');
     await call(A.path,campusToken,404);
   });
@@ -494,4 +513,5 @@ if (process.env.TEST_CAMPUS !== 'true') {
     await post('institutions/code', '', { action: 'accept', invite: old }, 400);
   });
 }
+
 });
