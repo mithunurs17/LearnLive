@@ -1,4 +1,3 @@
-import { classes, currentTerm, grade, lockSchool, rosterGrade } from './classes.js';
 import { z } from 'zod';
 import { parse } from 'csv-parse/sync';
 import { readSheet } from 'read-excel-file/node';
@@ -22,7 +21,7 @@ const studentId = z
 const importRow = z.strictObject({ studentId, name: text, label: text, email });
 const headers = ['studentId', 'name', 'label', 'email'];
 const form = z.discriminatedUnion('role', [
-  z.strictObject({ code: studentId, role: z.literal('student'), studentId, grade }),
+  z.strictObject({ code: studentId, role: z.literal('student'), studentId }),
   z.strictObject({
     code: studentId,
     role: z.literal('teacher'),
@@ -92,13 +91,15 @@ export function access(
       const requests = await AccessRequest.find({ user: actor.id })
         .sort('-updatedAt')
         .limit(100)
-        .select('institution role grade state reason updatedAt');
-      const invites = !actor.verifiedAt ? [] : await Invitation.find({
+        .select('institution role state reason updatedAt');
+      const inviteFilter = {
         login: actor.login,
         state: 'pending',
         expires: { $gt: new Date() },
         $or: [{ recipient: null }, ...(actor.legacyUser ? [{ recipient: actor.legacyUser }] : [])],
-      }).select('institution role expires');
+      };
+      const pendingInvitation = !actor.verifiedAt && !!(await Invitation.exists(inviteFilter));
+      const invites = actor.verifiedAt ? await Invitation.find(inviteFilter).select('institution role expires') : [];
       const schools = await Institution.find({
         _id: { $in: [...requests, ...invites].map((r) => r.institution) },
         suspended: { $ne: true },
@@ -108,7 +109,7 @@ export function access(
           const school = schools.find((s) => s._id.equals(r.institution));
           return school ? [{ ...r.toObject(), school: school.name, code: school.code }] : [];
         });
-      return { login: actor.login, verified: !!actor.verifiedAt, requests: hydrate(requests), invites: hydrate(invites) };
+      return { login: actor.login, verified: !!actor.verifiedAt, pendingInvitation, requests: hydrate(requests), invites: hydrate(invites) };
     }),
   );
   router.post('/access/verify-email', limit(), run(async ({actor,body}) => {
@@ -151,13 +152,29 @@ export function access(
           409,
           'Already a member',
         );
-        // Older pending applications have no class. Allow a single replacement.
-        if (input.role === 'student') {
-          await AccessRequest.updateOne({ institution, user, open: true, role: 'student', grade: null },
-            { $set: { open: false, state: 'superseded' } }, { session });
+        check(
+          !(await AccessRequest.exists({ institution, user, open: true }).session(session)),
+          409,
+          'You already have an open request.',
+        );
+        if (input.role === 'student' && !current && actor.unified && actor.verifiedAt) {
+          const roster = await Roster.findOneAndUpdate(
+            {
+              institution,
+              studentId: input.studentId,
+              user: null,
+              email: actor.login,
+              revoked: { $ne: true },
+            },
+            { $set: { user } },
+            { session },
+          );
+          if (roster) {
+            await grant(session, actor, institution, 'student');
+            await audit(session, user, 'roster.matched', institution, roster.id);
+            return { state: 'granted', institution };
+          }
         }
-        check(!(await AccessRequest.exists({ institution, user, open: true }).session(session)),
-          409, 'You already have an open request.');
         const [row] = await AccessRequest.create(
           [{ ...input, institution, user, open: true, state: 'pending' }],
           { session },
@@ -218,11 +235,15 @@ export function access(
       const institution = invite.institution,
         school = await activeSchool(institution, null);
       const purpose = 'invite-' + invite.id;
+      const target = invite.role === 'principal' ? actor.login : actor.contact;
+      if (invite.role === 'principal') {
+        check(target === invite.contact && email.safeParse(target).success, 403, 'Sign in with the invited email address.');
+      }
       if (action === 'code') {
-        const delivery=await send(actor.contact, purpose, school.name + ' • ' + invite.role);
+        const delivery=await send(target, purpose, invite.role === 'principal' ? 'Principal invitation • ' + school.name : school.name + ' • ' + invite.role);
         return { sent: true, delivery };
       }
-      const consume = action === 'accept' ? await proof(actor.contact, purpose, otp) : null;
+      const consume = action === 'accept' ? await proof(target, purpose, otp) : null;
       const changed = await tx(async (session) => {
         check(
           await Invitation.findOneAndUpdate(
@@ -267,14 +288,13 @@ export function access(
       return { institution, token: changed ? await updatedToken(actor) : undefined };
     }),
   );
-  classes(router, { run, check, tx, audit, principal, id });
   const base = '/institutions/:school';
   router.get(
     base + '/admissions',
     run(async ({ actor, params }) => {
       const institution = id.parse(params.school);
       await principal(actor, institution, null);
-      const requests = await AccessRequest.find({ institution, open: true, role: 'teacher' })
+      const requests = await AccessRequest.find({ institution, open: true })
         .populate({ path: 'user', model: CampusUser, select: 'name contact' })
         .sort('createdAt');
       const school = await Institution.findById(institution);
@@ -301,7 +321,8 @@ export function access(
         })
         .parse(body);
       const { applicant, row, school } = await tx(async (session) => {
-        const school = await lockSchool(institution, session, check);
+        await principal(actor, institution, session);
+        const school = await activeSchool(institution, session);
         const row = await AccessRequest.findOne({
           _id: request,
           institution,
@@ -309,12 +330,6 @@ export function access(
           state: decision === 'cancel' ? 'otp' : 'pending',
         }).session(session);
         check(row);
-        if (row.role === 'teacher') await principal(actor, institution, session);
-        else {
-          check(school.tutors.some(t => t.grade === row.grade && t.teacher.equals(actor.id)) &&
-            await Membership.exists({ institution, user: actor.id, role: 'teacher', ...currentTerm() }).session(session),
-            403, 'Only the assigned class teacher can review this request.');
-        }
         const applicant = await CampusUser.findOne({ _id: row.user, status: 'active' }).session(session);
         check(applicant);
         row.decisionBy = actor.id;
@@ -330,9 +345,9 @@ export function access(
             session,
           );
           check(
-            (!rosterGrade(existing) || rosterGrade(existing) === row.grade) && !existing?.user && (!existing?.email || existing.email === applicant.login),
+            !existing?.user && (!existing?.email || existing.email === applicant.login),
             409,
-            'Student ID already assigned or reserved for another email or class.',
+            'Student ID already assigned or reserved for another email.',
           );
           check(
             !(await Invitation.exists({
@@ -350,8 +365,7 @@ export function access(
             {
               $set: {
                 user: applicant.id,
-                label: existing?.label || 'Class ' + row.grade,
-                grade: row.grade,
+                label: text.parse(label),
                 email: applicant.login,
                 revoked: false,
                 name: applicant.name,

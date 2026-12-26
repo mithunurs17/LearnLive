@@ -1,4 +1,4 @@
-import { test, after } from 'node:test';
+import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import m from 'mongoose';
 import jwt from 'jsonwebtoken';
@@ -30,6 +30,7 @@ if (process.env.TEST_CAMPUS === 'true') {
     });
 }
 const { default: app } = await import('../src/index.js');
+describe('LearnLive', async () => {
 const server = app.listen(0, '127.0.0.1');
 after(async () => {
   server.close();
@@ -136,7 +137,7 @@ if (process.env.TEST_CAMPUS !== 'true') {
   test('disabled module has no endpoints', () => call('institutions', a.token, 404));
 } else {
   const { outbox } = await import('../src/campus.js');
-  const { Invitation, Challenge } = await import('../src/campusModels.js');
+  const { Invitation, Challenge, CampusUser } = await import('../src/campusModels.js');
   const post = (path, token, body, status) => call(path, token, status, body);
   async function verify(
     login,
@@ -153,7 +154,8 @@ if (process.env.TEST_CAMPUS !== 'true') {
     return { token, payload };
   }
   const ownerCredentials = { login: 'owner@example.org', password: 'TestingOnlyPass123' };
-  const owner = (await post('platform/login', '', ownerCredentials)).token;
+  let owner, A, B;
+  owner = (await post('platform/login', '', ownerCredentials)).token;
   test('owner password only, no OTP, rejects students and wrong passwords', async () => {
     await call('platform', owner);
     await post('platform/login', '', { ...ownerCredentials, password: 'invalid' }, 401);
@@ -175,7 +177,7 @@ if (process.env.TEST_CAMPUS !== 'true') {
     assert.equal((await call('institutions/' + school, token)).role, 'principal');
     return { school, code: created.code, token, path: 'institutions/' + school };
   }
-  const A = await create('AA'),
+  A = await create('AA');
     B = await create('BB');
   async function invite(school, contact, extra = {}) {
     await post(school.path + '/invite', school.token, {
@@ -322,12 +324,18 @@ if (process.env.TEST_CAMPUS !== 'true') {
     await post(path + '/invite', owner, { name: 'Director', contact: 'director@example.org' });
     assert.ok(outbox.at(-1).message.includes(school.code));
     const director = await signup('director');
+    const hidden = await call('access/mine', director.campusToken);
+    assert.equal(hidden.pendingInvitation, true);
+    assert.deepEqual(hidden.invites, []);
     await verifyEmail(director);
     const activate = async (person, action) => {
       const { invites } = await call('access/mine', person.campusToken);
       const url = 'access/invitations/' + invites[0]._id;
       if (action === 'decline') return post(url, person.campusToken, { action });
       await post(url, person.campusToken, { action: 'code' });
+      assert.equal(outbox.at(-1).to, person.email);
+      assert.match(outbox.at(-1).message, /Principal invitation/);
+      await post(url, person.campusToken, { action: 'accept', otp: '000000' }, 400);
       await post(url, person.campusToken, { action: 'accept', otp: pin() });
     };
     await activate(director);
@@ -417,16 +425,46 @@ if (process.env.TEST_CAMPUS !== 'true') {
     }
     assert.equal((await call(A.path, f.campusToken)).roster.studentId, 'ST200');
   });
-  test('verified migration links both credentials without changing public role', async () => {
+  test('email verification links an existing institution account without changing public role', async () => {
     const email = 'migrate@example.org';
     const publicAccount = await account('migrate', 'student');
     const old = await verify(email, await invite(A, email));
     await post('access/link', publicAccount.token, {});
     const otp = pin();
-    await post('access/link', publicAccount.token, { otp, previousPassword: 'incorrect' }, 403);
-    const fresh = await post('access/link', publicAccount.token, { otp, previousPassword: password });
+    await post('access/link', publicAccount.token, { otp: '000000' }, 400);
+    const fresh = await post('access/link', publicAccount.token, { otp });
+    await post('access/link', publicAccount.token, { otp }, 400);
     await call(A.path, old.token, 401);
     await call(A.path, fresh.campusToken);
+  });
+  test('recreated public login can verify an empty orphan and accept a principal invitation', async () => {
+    const original = await signup('returning');
+    await User.deleteOne({email:original.email});
+    const again = await account('returning','student');
+    const school = await post('platform', owner, {name:'Returning School', kind:'School'});
+    await post('platform/'+school._id+'/invite',owner,{name:'Returning Principal',contact:original.email});
+    await post('access/link',again.token,{});
+    const code=pin();
+    await post('access/link',again.token,{otp:'000000'},400);
+    const linked=await post('access/link',again.token,{otp:code});
+    await post('access/link',again.token,{otp:code},400);
+    const inbox=await call('access/mine',linked.campusToken);
+    assert.equal(inbox.verified,true);
+    const path='access/invitations/'+inbox.invites[0]._id;
+    await post(path,linked.campusToken,{action:'code'});
+    await post(path,linked.campusToken,{action:'accept',otp:pin()});
+    assert.equal((await call('institutions/'+school._id,linked.campusToken)).role,'principal');
+    await call('access/mine',original.campusToken,401);
+  });
+  test('same account link succeeds, conflicting and disabled profiles are denied', async () => {
+    const f=await signup('linkcheck');
+    await post('access/link',f.token,{});
+    const linked=await post('access/link',f.token,{otp:pin()});
+    assert.equal((await call('access/mine',linked.campusToken)).verified,true);
+    await CampusUser.updateOne({login:f.email},{legacyUser:b.id});
+    await post('access/link',f.token,{},403);
+    await CampusUser.updateOne({login:f.email},{legacyUser:f.user.id,status:'disabled'});
+    await post('access/link',f.token,{},403);
   });
   test('six-digit code throttling and five-attempt limit', async () => {
     const f=await signup('throttle');
@@ -456,3 +494,4 @@ if (process.env.TEST_CAMPUS !== 'true') {
     await post('institutions/code', '', { action: 'accept', invite: old }, 400);
   });
 }
+});

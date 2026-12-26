@@ -2,7 +2,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { User } from './models.js';
-import { CampusUser, Challenge } from './campusModels.js';
+import { CampusUser, Challenge, Membership, Roster, AccessRequest } from './campusModels.js';
 import { auth } from './middleware.js';
 import { tokenFor, publicUser } from './authRoutes.js';
 
@@ -196,6 +196,24 @@ export function identity(
       });
     }),
   );
+  async function checkLink(actor, user, session = null) {
+    if (!actor) return;
+    check(!actor.owner, 403, 'Use the platform owner login for this account.');
+    check(actor.status === 'active', 403, 'Institution account disabled. Contact the administrator.');
+    check(!actor.contact || actor.contact === user.email, 403, 'Institution contact differs from the login email. Contact the administrator.');
+    if (actor.legacyUser?.equals(user.id)) return;
+    if (actor.legacyUser) {
+      check(!(await User.exists({ _id: actor.legacyUser }).session(session)), 403,
+        'This institution profile belongs to another existing account. Contact the administrator.');
+    }
+    // Never transfer membership or private records from a detached unified profile.
+    if (actor.legacyUser || actor.unified) {
+      for (const Model of [Membership, Roster, AccessRequest]) {
+        check(!(await Model.exists({user: actor._id}).session(session)), 403,
+          'An earlier account has institution records. Ask the administrator to restore its original account link.');
+      }
+    }
+  }
   router.get(
     '/access/session',
     auth,
@@ -207,7 +225,7 @@ export function identity(
         const current = await User.findById(user.id).select('+tokenVersion');
         return { campusToken: sessionToken(actor, current) };
       }
-      return { existing: !!actor, owner: !!actor?.owner };
+      return { email: user.email, existing: !!actor, owner: !!actor?.owner };
     }),
   );
   router.post(
@@ -217,29 +235,28 @@ export function identity(
     run(async ({ user, body }) => {
       const action = 'link-' + user.id;
       if (!body.otp) {
-        await send(user.email, action, 'Connect institution access');
-        return { sent: true };
+        await checkLink(await CampusUser.findOne({login:user.email}), user);
+        const delivery = await send(user.email, action, 'Connect institution access');
+        return { sent: true, delivery };
       }
       const consume = await proof(user.email, action, body.otp);
       return tx(async (session) => {
         await consume(session);
         const current = await User.findById(user.id).select('+tokenVersion').session(session);
-        let actor = await CampusUser.findOne({ login: user.email })
-          .select('+passwordHash +tokenVersion')
+        check(current && current.status === 'active' && current.email === user.email, 403);
+        let actor = await CampusUser.findOne({ login: current.email })
+          .select('+tokenVersion')
           .session(session);
         if (actor) {
-          check(
-            !actor.unified &&
-              !actor.owner &&
-              actor.status === 'active' &&
-              (!actor.legacyUser || actor.legacyUser.equals(user.id)) &&
-              (await bcrypt.compare(
-                z.string().max(128).parse(body.previousPassword),
-                actor.passwordHash,
-              )),
-            403,
-            'Check the existing institution password.',
-          );
+          await checkLink(actor, current, session);
+          if (actor.unified && actor.legacyUser?.equals(current.id)) {
+            if (!actor.verifiedAt) {
+              actor.verifiedAt = new Date();
+              await actor.save({ session });
+              await audit(session, actor.id, 'identity.verified', null, current.id);
+            }
+            return { campusToken: sessionToken(actor, current) };
+          }
           actor.legacyUser = user.id;
           actor.unified = true;
           actor.passwordHash = '!';

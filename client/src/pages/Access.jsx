@@ -59,6 +59,7 @@ export function Login({ mode }) {
         const result = signup
           ? await publicPost('/auth/register', {name,email,password,mobile:mobile || undefined})
           : await publicPost('/auth/login', {email,password});
+        sessionStorage.removeItem("ll-join-draft");
         startSession(result, !!fields.remember);
         if (signup) sessionStorage.setItem('ll-created', '1');
         go(signup ? '/onboarding' : result.campusToken ? '/institutions' :
@@ -239,6 +240,8 @@ function Created() {
 }
 
 export function Connect() {
+  const [busy, lock] = useState(false);
+  const draft = React.useRef(null);
   const [info, set] = useState(null),
     [sent, mark] = useState(false),
     [msg, note] = useState('');
@@ -253,62 +256,48 @@ export function Connect() {
       })
       .catch((e) => note(error(e)));
   }, []);
-  async function link(e) {
-    e.preventDefault();
-    const body = values(e);
+  async function link(body) {
+    if (busy) return;
+    lock(true);
     try {
       const { data } = await api.post('/access/link', body);
       if (data.campusToken) {
         storage().setItem('ll-campus', data.campusToken);
-        go('/onboarding');
+        if (draft.current) {
+          const fields = Object.fromEntries(new FormData(draft.current));
+          sessionStorage.setItem('ll-join-draft', JSON.stringify({ email: data.email || info.email, fields }));
+        }
+        go('/institutions');
       } else {
         mark(true);
-        note('Check your email for the verification code.');
+        note(deliveryNote(data));
       }
     } catch (e) {
       note(error(e));
-    }
+    } finally { lock(false); }
   }
   return (
     <div className="campus">
-      <header>
-        <Link to="/">LearnLive ↗</Link>
-      </header>
+      <header><Link to="/">LearnLive ↗</Link></header>
       <main>
         <h1>Join an institution</h1>
         <Created />
-        <Link to="/#space">Continue independently ↗</Link>
-        <details>
-        <summary>Connect an existing institution account</summary>
-        <form onSubmit={link}>
-          <p>
-            Verify your existing account to connect institution access. Your public courses stay
-            available.
-          </p>
-          {info?.owner ? (
-            <p>Use your operator password on the common login page.</p>
-          ) : (
-            info && (
-              <>
+        {info?.owner ? <Link to="/login">Sign in as platform owner</Link> :
+          <div className="llJoin llAdmissions">
+            <Join draft={draft} />
+            <div>
+              <form onSubmit={e=>{e.preventDefault();link(values(e))}}>
+                <h2>Email verification</h2>
+                <strong>{info?.email}</strong>
                 {sent && codeField}
-                {sent && info.existing && (
-                  <label>
-                    Existing institution password
-                    <input type="password" name="previousPassword" required />
-                  </label>
-                )}
-                <button>{sent ? 'Confirm account link' : 'Send verification code'}</button>
-              </>
-            )
-          )}
-          {sent && (
-            <button type="button" onClick={() => mark(false)}>
-              Request another code
-            </button>
-          )}
-          <span role="status">{msg}</span>
-        </form>
-        </details>
+                <button disabled={busy || !info}>{sent ? 'Verify email' : 'Send verification code'}</button>
+                {sent && <button type="button" disabled={busy} onClick={()=>link({})}>Resend after 60 seconds</button>}
+                <span role="status">{msg}</span>
+              </form>
+              <h2>Invitations received</h2>
+              <p>Verify your email to view private invitations.</p>
+            </div>
+          </div>}
       </main>
     </div>
   );
@@ -488,19 +477,28 @@ export function Admissions({ school, details, request, save, path, reload }) {
     </div>
   );
 }
-function Join({ save }) {
-  const [role, select] = useState('student');
+function Join({ save, draft, login }) {
+  const [fields] = useState(() => {
+    try {
+      const entry = JSON.parse(sessionStorage.getItem('ll-join-draft') || 'null');
+      if (login && entry?.email === login && entry.fields) return entry.fields;
+    } catch {}
+    return {};
+  });
+  const [role, select] = useState(fields.role === 'teacher' ? 'teacher' : 'student');
+  useEffect(() => { sessionStorage.removeItem('ll-join-draft'); }, []);
   return (
-    <form
+    <form ref={draft}
       onSubmit={(e) => {
         e.preventDefault();
+        if (!save) return;
         save('/access/join', values(e), 'Request processed. Check your status below.');
       }}
     >
       <h2>Enter institution code</h2>
       <label>
         Institution code
-        <input name="code" required placeholder="SPS-7K92M" />
+        <input name="code" defaultValue={fields.code} required placeholder="SPS-7K92M" />
       </label>
       <label>
         Access requested
@@ -512,7 +510,7 @@ function Join({ save }) {
       {role === 'student' ? (
         <label>
           Student ID or USN
-          <input required name="studentId" />
+          <input required name="studentId" defaultValue={fields.studentId} />
         </label>
       ) : (
         Object.entries({
@@ -525,11 +523,12 @@ function Join({ save }) {
         }).map(([name, label]) => (
           <label key={name}>
             {label}
-            <input name={name} type={name === 'workEmail' ? 'email' : 'text'} required />
+            <input name={name} defaultValue={fields[name]} type={name === 'workEmail' ? 'email' : 'text'} required />
           </label>
         ))
       )}
-      <button>{role === 'teacher' ? 'Request instructor access' : 'Join as student'}</button>
+      {save ? <button>{role === 'teacher' ? 'Request instructor access' : 'Join as student'}</button>
+        : <p>Verify your email to continue. Principal invitees can skip this form.</p>}
       <Link to="/#space">Continue independently ↗</Link>
     </form>
   );
@@ -539,7 +538,7 @@ function deliveryNote(result){
   if(result.delivery==='smtp')return 'SMTP accepted the message. Check Inbox and Spam for “LearnLive verification code”. The code expires in 5 minutes.';
   return 'Check your registered contact. The code expires in five minutes.';
 }
-function Verify({ item, offer, request, reload }) {
+function Verify({ item, login, offer, request, reload }) {
   const [sent, mark] = useState(!offer),
     [busy, lock] = useState(false),
     [msg, note] = useState('');
@@ -553,7 +552,7 @@ function Verify({ item, offer, request, reload }) {
       const result = await request(path, offer ? { action, ...body } : body);
       if (action === 'code') {
         mark(true);
-        note(deliveryNote(result));
+        note(offer && item.role === 'principal' && result.delivery === 'smtp' ? 'Check Inbox and Spam for “LearnLive principal invitation code”. It expires in 5 minutes.' : deliveryNote(result));
       } else if (action === 'decline') reload('Invitation declined.');
       else {
         if (result.token) storage().setItem('ll-campus', result.token);
@@ -577,6 +576,9 @@ function Verify({ item, offer, request, reload }) {
         {item.school} · {item.role === 'teacher' ? 'Instructor' : item.role}
       </strong>
       <span>Institution code · {item.code}</span>
+      {offer && item.role === 'principal' && <p>{sent
+        ? 'Enter the new six-digit code sent by email to ' + login + '. The earlier email verification code cannot be reused.'
+        : 'Your email is verified. Request a new code for this principal invitation at ' + login + '.'}</p>}
       {offer && <small>Expires {new Date(item.expires).toLocaleString('en-IN')}</small>}
       {sent && (
         <>
@@ -585,7 +587,7 @@ function Verify({ item, offer, request, reload }) {
         </>
       )}
       <button disabled={busy} type="button" className="minor" onClick={() => act('code')}>
-        {sent ? 'Resend code' : 'Send verification code'}
+        {sent ? 'Resend code' : offer && item.role === 'principal' ? 'Send principal verification code' : 'Send verification code'}
       </button>
       {offer && (
         <button type="button" disabled={busy} className="minor" onClick={() => act('decline')}>
@@ -607,7 +609,7 @@ function InstitutionEmail({request,reload,login}) {
     } catch(e){note(error(e))} finally {lock(false)}
   }
   return <form onSubmit={e=>{e.preventDefault();verify(values(e))}}>
-    <h2>Institution email</h2>
+    <h2>Email verification</h2>
     <strong>{login}</strong>
     <p>Verify your email to view private invitations or match a student roster automatically. You can request manual approval without verifying.</p>
     {sent && codeField}
@@ -616,32 +618,21 @@ function InstitutionEmail({request,reload,login}) {
     <span role="status">{msg}</span>
   </form>;
 }
-export function Onboarding({ mine, save, request, reload, joined }) {
-  const [showEmail,setShowEmail] = useState(false);
+export function Onboarding({ mine, save, request, reload }) {
   return (
     <>
     <Created />
-    <details
-      open={!joined || mine.invites.length > 0 || mine.requests.some((r) => r.state === 'otp')}
-      className="llJoin"
-    >
-      <summary>Join an institution · My invitations {mine.verified && '('+mine.invites.length+')'}</summary>
+    <section className="llJoin">
       <div className="llAdmissions">
-        <Join save={save} />
+        <Join save={save} login={mine.login} />
         <div>
-          {!mine.verified && (
-            <div>
-              <button type="button" className="minor" aria-expanded={showEmail}
-                onClick={()=>setShowEmail(v=>!v)}>
-                {showEmail ? 'Close' : 'View private invitations or match roster'}
-              </button>
-              {showEmail && <InstitutionEmail login={mine.login} request={request} reload={reload}/>}
-            </div>
-          )}
-          {mine.verified && <h2>My invitations</h2>}
+          {mine.verified ? <><h2>Email verification</h2><p>Verified · {mine.login}</p></> :
+            <InstitutionEmail login={mine.login} request={request} reload={reload}/>}
+          <h2>Invitations received</h2>
+          {!mine.verified && <p>{mine.pendingInvitation ? 'An invitation is waiting. Verify your email to open it.' : 'Verify your email to view private invitations.'}</p>}
           {mine.verified && !mine.invites.length && <p>No pending invitations for {mine.login}.</p>}
-          {mine.invites.map((item) => (
-            <Verify key={item._id} item={item} offer request={request} reload={reload} />
+          {mine.verified && mine.invites.map((item) => (
+            <Verify login={mine.login} key={item._id} item={item} offer request={request} reload={reload} />
           ))}
           <h2>Access requests</h2>
           {!mine.requests.length && <p>Your requests will appear here.</p>}
@@ -657,7 +648,7 @@ export function Onboarding({ mine, save, request, reload, joined }) {
           )}
         </div>
       </div>
-    </details>
+    </section>
     </>
   );
 }

@@ -1,362 +1,361 @@
 .campus {
-    background: #111110;
-    color: #faf7f1;
-    min-height: 100vh;
-    font:
-      16px/1.5 Inter,
-      system-ui,
-      sans-serif;
-    padding: 0 5vw 80px;
+  background: #111110;
+  color: #faf7f1;
+  min-height: 100vh;
+  font:
+    16px/1.5 Inter,
+    system-ui,
+    sans-serif;
+  padding: 0 5vw 80px;
+}
+.campus header,
+.campus .bar,
+.campus article {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 16px 0;
+  border-bottom: 1px solid #403d38;
+}
+.campus header a {
+  font-size: 21px;
+  font-weight: 700;
+  color: inherit;
+  margin-right: auto;
+  text-decoration: none;
+}
+.campus main {
+  max-width: 1080px;
+  margin: 6vh auto;
+}
+.campus h1 {
+  font-size: clamp(32px, 5vw, 64px);
+  letter-spacing: -0.045em;
+  margin: 8px 0;
+  line-height: 1.1;
+}
+.campus h2,
+.campus h3 {
+  margin: 18px 0;
+}
+.campus p {
+  margin: 12px 0;
+  color: #cbc6be;
+}
+.campus small,
+.campus [role='status'] {
+  color: #ffac91;
+}
+.campus fieldset {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.campus form,
+.campus section {
+  padding: clamp(16px, 3vw, 32px);
+  background: #201f1d;
+  border: 1px solid #383632;
+  border-radius: 20px;
+  max-width: 520px;
+  display: grid;
+  gap: 16px;
+  align-content: start;
+  overflow-wrap: anywhere;
+}
+.campus label {
+  display: grid;
+  gap: 7px;
+  color: #e5e2db;
+  font-size: 14px;
+  min-width: 0;
+}
+.campus input,
+.campus select,
+.campus button {
+  font: inherit;
+  padding: 12px 15px;
+  border: 1px solid #524f49;
+  border-radius: 12px;
+  color: white;
+  background: #131312;
+  width: 100%;
+  min-width: 0;
+}
+.campus button {
+  font-weight: 600;
+  color: #211611;
+  background: #ff9879;
+  cursor: pointer;
+  width: auto;
+}
+.campus button.minor {
+  background: transparent;
+  color: #f7ded5;
+}
+.campus button:hover {
+  border-color: white;
+}
+.campus :disabled {
+  cursor: wait;
+}
+.campus summary {
+  cursor: pointer;
+  color: #ffac91;
+  padding: 18px 0;
+}
+.campus .columns {
+  display: grid;
+  gap: 24px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 365px), 1fr));
+  margin-top: 20px;
+  align-items: start;
+}
+.campus article {
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+.campus .llAccess {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  align-items: start;
+  gap: 32px;
+}
+.campus .llAccess aside {
+  border-top: 2px solid #ff9879;
+  padding: 32px 12px;
+  max-width: 440px;
+}
+.campus .llAccess h2 {
+  font-size: 32px;
+  letter-spacing: -1px;
+}
+.campus .llAccess a,
+.campus .llProfile a {
+  display: block;
+  color: #ffb19a;
+  padding: 10px 0;
+}
+.campus .llTabs,
+.llStats,
+.llDirectory {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.campus .llTabs button,
+.campus .llDirectory button {
+  background: transparent;
+  color: #d9d4ce;
+  border-color: #45443e;
+  font-size: 14px;
+}
+.campus .llTabs button[aria-pressed='true'],
+.campus .llDirectory button[aria-pressed='true'] {
+  background: #392821;
+  border-color: #ff9879;
+  color: #ffcdbd;
+}
+.llStats,
+.llDirectory {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  margin: 20px 0;
+}
+.llStats div {
+  display: grid;
+  gap: 6px;
+  background: #211f1c;
+  color: #d2cbc3;
+  padding: 20px;
+  border: 1px solid #393532;
+  border-radius: 16px;
+  font-size: 14px;
+}
+.llStats b {
+  font-size: 36px;
+  line-height: 1;
+  color: #fff;
+}
+.llStats div:first-child,
+.llStats div:first-child b {
+  background: #ffa78a;
+  color: #28150f;
+}
+.campus .llDirectory button {
+  display: grid;
+  text-align: left;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.campus .llDirectory strong {
+  font-size: 18px;
+}
+.campus .llDirectory span {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+.llInbox,
+.llOffer,
+.llProfile {
+  display: grid;
+  padding: 20px;
+  gap: 12px;
+  border-radius: 16px;
+  overflow-wrap: anywhere;
+}
+.llInbox {
+  background: #211f1c;
+  color: #faf6ef;
+  margin: 16px 0;
+}
+.llInbox > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.llInbox button,
+.llInbox input {
+  padding: 12px;
+  border-radius: 10px;
+  font: inherit;
+  border: 1px solid #685447;
+}
+.llInbox button {
+  cursor: pointer;
+  background: #ffab90;
+  color: #201714;
+  font-weight: 600;
+}
+.llInbox a {
+  color: #ffb39b;
+}
+.llInbox label {
+  display: grid;
+  gap: 6px;
+}
+.llInbox input {
+  background: #151311;
+  color: white;
+  width: 100%;
+  min-width: 0;
+}
+.llOffer,
+.llProfile {
+  background: #302922;
+  color: #fff1e6;
+}
+.llOffer span,
+.llOffer small {
+  color: #ead7cd;
+}
+.campus .columns > * {
+  min-width: 0;
+}
+@media (max-width: 520px) {
+  .llStats {
+    grid-template-columns: 1fr 1fr;
   }
-  .campus header,
-  .campus .bar,
-  .campus article {
-    display: flex;
-    gap: 16px;
-    align-items: center;
-    flex-wrap: wrap;
-    padding: 16px 0;
-    border-bottom: 1px solid #403d38;
-  }
-  .campus header a {
-    font-size: 21px;
-    font-weight: 700;
-    color: inherit;
-    margin-right: auto;
-    text-decoration: none;
-  }
-  .campus main {
-    max-width: 1080px;
-    margin: 6vh auto;
-  }
-  .campus h1 {
-    font-size: clamp(32px, 5vw, 64px);
-    letter-spacing: -0.045em;
-    margin: 8px 0;
-    line-height: 1.1;
-  }
-  .campus h2,
-  .campus h3 {
-    margin: 18px 0;
-  }
-  .campus p {
-    margin: 12px 0;
-    color: #cbc6be;
-  }
-  .campus small,
-  .campus [role='status'] {
-    color: #ffac91;
-  }
-  .campus fieldset {
-    border: 0;
-    padding: 0;
-    min-width: 0;
-  }
-  .campus form,
-  .campus section {
-    padding: clamp(16px, 3vw, 32px);
-    background: #201f1d;
-    border: 1px solid #383632;
-    border-radius: 20px;
-    max-width: 520px;
-    display: grid;
-    gap: 16px;
-    align-content: start;
-    overflow-wrap: anywhere;
-  }
-  .campus label {
-    display: grid;
-    gap: 7px;
-    color: #e5e2db;
-    font-size: 14px;
-    min-width: 0;
-  }
-  .campus input,
-  .campus select,
-  .campus button {
-    font: inherit;
-    padding: 12px 15px;
-    border: 1px solid #524f49;
-    border-radius: 12px;
-    color: white;
-    background: #131312;
-    width: 100%;
-    min-width: 0;
-  }
-  .campus button {
-    font-weight: 600;
-    color: #211611;
-    background: #ff9879;
-    cursor: pointer;
-    width: auto;
-  }
-  .campus button.minor {
-    background: transparent;
-    color: #f7ded5;
-  }
-  .campus button:hover {
-    border-color: white;
-  }
-  .campus :disabled {
-    cursor: wait;
-  }
-  .campus summary {
-    cursor: pointer;
-    color: #ffac91;
-    padding: 18px 0;
-  }
-  .campus .columns {
-    display: grid;
-    gap: 24px;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 365px), 1fr));
-    margin-top: 20px;
-    align-items: start;
-  }
-  .campus article {
-    justify-content: space-between;
-    overflow-wrap: anywhere;
+  .campus .llTabs button {
+    padding: 10px 5px;
   }
   .campus .llAccess {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
-    align-items: start;
-    gap: 32px;
-  }
-  .campus .llAccess aside {
-    border-top: 2px solid #ff9879;
-    padding: 32px 12px;
-    max-width: 440px;
-  }
-  .campus .llAccess h2 {
-    font-size: 32px;
-    letter-spacing: -1px;
-  }
-  .campus .llAccess a,
-  .campus .llProfile a {
-    display: block;
-    color: #ffb19a;
-    padding: 10px 0;
-  }
-  .campus .llTabs,
-  .llStats,
-  .llDirectory {
-    display: grid;
-    gap: 12px;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .campus .llTabs button,
-  .campus .llDirectory button {
-    background: transparent;
-    color: #d9d4ce;
-    border-color: #45443e;
-    font-size: 14px;
-  }
-  .campus .llTabs button[aria-pressed='true'],
-  .campus .llDirectory button[aria-pressed='true'] {
-    background: #392821;
-    border-color: #ff9879;
-    color: #ffcdbd;
-  }
-  .llStats,
-  .llDirectory {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
-    margin: 20px 0;
-  }
-  .llStats div {
-    display: grid;
-    gap: 6px;
-    background: #211f1c;
-    color: #d2cbc3;
-    padding: 20px;
-    border: 1px solid #393532;
-    border-radius: 16px;
-    font-size: 14px;
-  }
-  .llStats b {
-    font-size: 36px;
-    line-height: 1;
-    color: #fff;
-  }
-  .llStats div:first-child,
-  .llStats div:first-child b {
-    background: #ffa78a;
-    color: #28150f;
-  }
-  .campus .llDirectory button {
-    display: grid;
-    text-align: left;
-    gap: 4px;
-    overflow-wrap: anywhere;
-  }
-  .campus .llDirectory strong {
-    font-size: 18px;
-  }
-  .campus .llDirectory span {
-    font-size: 12px;
-    text-transform: uppercase;
-    letter-spacing: 1px;
+    gap: 20px;
   }
   .llInbox,
-  .llOffer,
-  .llProfile {
-    display: grid;
-    padding: 20px;
-    gap: 12px;
-    border-radius: 16px;
-    overflow-wrap: anywhere;
+  .llOffer {
+    padding: 14px;
   }
-  .llInbox {
-    background: #211f1c;
-    color: #faf6ef;
-    margin: 16px 0;
-  }
-  .llInbox > div {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-  .llInbox button,
-  .llInbox input {
-    padding: 12px;
-    border-radius: 10px;
-    font: inherit;
-    border: 1px solid #685447;
-  }
-  .llInbox button {
-    cursor: pointer;
-    background: #ffab90;
-    color: #201714;
-    font-weight: 600;
-  }
-  .llInbox a {
-    color: #ffb39b;
-  }
-  .llInbox label {
-    display: grid;
-    gap: 6px;
-  }
-  .llInbox input {
-    background: #151311;
-    color: white;
-    width: 100%;
-    min-width: 0;
-  }
-  .llOffer,
-  .llProfile {
-    background: #302922;
-    color: #fff1e6;
-  }
-  .llOffer span,
-  .llOffer small {
-    color: #ead7cd;
-  }
-  .campus .columns > * {
-    min-width: 0;
-  }
-  @media (max-width: 520px) {
-    .llStats {
-      grid-template-columns: 1fr 1fr;
-    }
-    .campus .llTabs button {
-      padding: 10px 5px;
-    }
-    .campus .llAccess {
-      gap: 20px;
-    }
-    .llInbox,
-    .llOffer {
-      padding: 14px;
-    }
-  }
-  .llStats div,
-  .llStats b {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  .llStats b {
-    font-size: clamp(20px, 2.5vw, 32px);
-  }
-  .llAuth {
-    background: radial-gradient(ellipse at 4% 100%, #562d22, transparent 56%), #111110;
-  }
-  .llAuth main {
-    padding-top: 5vh;
-  }
-  .campus .llForm,
-  .llPassword,
-  .llAdmissions,
-  .llRow {
-    display: grid;
-    gap: 16px;
-  }
-  .llAdmissions {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 365px), 1fr));
-    align-items: start;
-    margin: 24px 0;
-  }
-  .llAdmissions form {
-    margin-bottom: 14px;
-  }
-  .llAdmissions > * {
-    min-width: 0;
-  }
-  .llAdmissions dl div {
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
-    border-bottom: 1px solid #584e46;
-    padding: 7px 0;
-  }
-  .llAdmissions dd {
-    margin: 0;
-    text-align: right;
-  }
-  .llAdmissions dt {
-    color: #ffb395;
-  }
-  .campus a {
-    color: #ffb79e;
-  }
-  .llPassword {
-    grid-template-columns: 1fr auto;
-    gap: 6px;
-  }
-  .llRow,
-  .campus .llRow label {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-  }
-  .campus .llRow input {
-    width: auto;
-    accent-color: #ff9879;
-  }
-  .campus fieldset:disabled button {
-    opacity: 0.7;
-  }
-  .campus .llJoin summary {
-    font-size: 18px;
-    font-weight: 600;
-  }
-  .llAuth [role='status'],
-  .campus .llAdmissions [role='status'] {
-    color: #ffb79e;
-  }
-  .llAuth [role='status']:empty {
-    display: none;
-  }
-  .llAuth .llForm input {
-    min-height: 46px;
-  }
-  .llAuth .llForm [type='checkbox'] {
-    min-height: 16px;
-  }
-  .campus .llForm button:focus-visible,
-  .campus input:focus-visible {
-    outline: 2px solid #ffc8af;
-    outline-offset: 2px;
-  }
-  
+}
+.llStats div,
+.llStats b {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.llStats b {
+  font-size: clamp(20px, 2.5vw, 32px);
+}
+.llAuth {
+  background: radial-gradient(ellipse at 4% 100%, #562d22, transparent 56%), #111110;
+}
+.llAuth main {
+  padding-top: 5vh;
+}
+.campus .llForm,
+.llPassword,
+.llAdmissions,
+.llRow {
+  display: grid;
+  gap: 16px;
+}
+.llAdmissions {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 365px), 1fr));
+  align-items: start;
+  margin: 24px 0;
+}
+.llAdmissions form {
+  margin-bottom: 14px;
+}
+.llAdmissions > * {
+  min-width: 0;
+}
+.llAdmissions dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid #584e46;
+  padding: 7px 0;
+}
+.llAdmissions dd {
+  margin: 0;
+  text-align: right;
+}
+.llAdmissions dt {
+  color: #ffb395;
+}
+.campus a {
+  color: #ffb79e;
+}
+.llPassword {
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+}
+.llRow,
+.campus .llRow label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+.campus .llRow input {
+  width: auto;
+  accent-color: #ff9879;
+}
+.campus fieldset:disabled button {
+  opacity: 0.7;
+}
+.campus .llJoin summary {
+  font-size: 18px;
+  font-weight: 600;
+}
+.llAuth [role='status'],
+.campus .llAdmissions [role='status'] {
+  color: #ffb79e;
+}
+.llAuth [role='status']:empty {
+  display: none;
+}
+.llAuth .llForm input {
+  min-height: 46px;
+}
+.llAuth .llForm [type='checkbox'] {
+  min-height: 16px;
+}
+.campus .llForm button:focus-visible,
+.campus input:focus-visible {
+  outline: 2px solid #ffc8af;
+  outline-offset: 2px;
+}

@@ -108,7 +108,8 @@ async function deliver(to, message) {
     try {
       const result=await transport.sendMail({
         from:sender,to,
-        subject: /• code [0-9]{6}/.test(message) ? 'LearnLive verification code' : 'LearnLive account update',
+        subject: message.startsWith('LearnLive • Principal invitation • ') ? 'LearnLive principal invitation code' :
+          /• code [0-9]{6}/.test(message) ? 'LearnLive verification code' : 'LearnLive account update',
         text:message,
       });
       if(!result.accepted?.length || result.rejected?.length)throw Object.assign(Error(),{code:'ERECIPIENT'});

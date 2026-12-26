@@ -187,14 +187,20 @@ export default function Campus() {
     const inbox = person.owner ? null : await request('/access/mine');
     if (!valid()) return;
     setMine(inbox);
-    const school = list.schools.find((x) => x._id === choice) || list.schools[0];
+    const school = list.schools.find((x) => x._id === choice) || list.schools.find((x) => x.role === 'principal') || list.schools[0];
     setMe({ ...person, ...list });
     if (school?._id !== selected) setSearch('');
     select(school?._id || '');
     if (school && !person.owner) {
       const detail = await request('/institutions/' + school._id);
-      if (detail.role === 'principal')
-        detail.admissions = await request('/institutions/' + school._id + '/admissions');
+      if (detail.role === 'principal') {
+        try {
+          detail.admissions = await request('/institutions/' + school._id + '/admissions');
+        } catch (err) {
+          if ([401, 403].includes(err.response?.status)) throw err;
+          detail.admissionsUnavailable = true;
+        }
+      }
       if (valid()) {
         setData(detail);
         nav('/dashboard/' + (detail.role === 'teacher' ? 'instructor' : detail.role), { replace: true });
@@ -323,6 +329,7 @@ export default function Campus() {
             {mine && (
               <Onboarding mine={mine} save={save} request={request} reload={reload} joined={!!school} />
             )}
+            {data?.admissionsUnavailable && <p role="status">Admissions could not load. Select Refresh to retry.</p>}
             {data?.admissions && (
               <Admissions
                 key={'admissions-' + selected}
