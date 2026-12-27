@@ -1,0 +1,159 @@
+.campus:has(.academics) main {
+    margin-top: 26px;
+  }
+  .campus:has(.academics) h1 {
+    font-size: clamp(28px, 3.4vw, 44px);
+  }
+  .campus:has(.academics) .bar {
+    border: 0;
+    padding: 0 0 12px;
+    align-items: end;
+  }
+  .campus:has(.academics) .bar label {
+    max-width: 420px;
+    flex: 1;
+  }
+  .campus .academics {
+    margin-bottom: 20px;
+    min-width: 0;
+  }
+  .campus .acNav,
+  .acStep,
+  .acHeading,
+  .acDays,
+  .acSetup {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .campus .acNav {
+    padding: 8px 0 14px;
+    margin: 0 0 22px;
+    border-bottom: 1px solid #493f3a;
+  }
+  .campus .acNav button,
+  .campus .acStep button,
+  .campus .acSetup button {
+    font-size: 14px;
+    font-weight: 500;
+    border-radius: 10px;
+    color: #e3d9d2;
+    background: #211f1e;
+    border: 1px solid #413a36;
+    padding: 10px 13px;
+    width: auto;
+  }
+  .campus .acNav [aria-pressed='true'] {
+    background: #ff9c80;
+    color: #211612;
+    border-color: #ff9c80;
+    font-weight: 700;
+  }
+  .campus .acSetup {
+    margin: 12px 0 20px;
+  }
+  .campus .acSetup button {
+    color: #ffb199;
+    flex: 1 1 140px;
+    text-align: left;
+  }
+  .campus .acHeading {
+    justify-content: space-between;
+    margin: 16px 0;
+  }
+  .campus .acHeading > button {
+    width: auto;
+  }
+  .campus .acHeading h2 {
+    margin: 6px 0 0;
+  }
+  .campus .acGrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 335px), 1fr));
+    gap: 18px;
+    align-items: start;
+  }
+  .campus .acGrid:empty {
+    display: none;
+  }
+  .campus .acGrid > section {
+    gap: 12px;
+  }
+  .campus .acPair {
+    display: grid;
+    gap: 12px;
+    grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));
+  }
+  .campus .acLesson,
+  .campus .acCourse {
+    display: grid;
+    align-content: start;
+    gap: 12px;
+    padding: 18px;
+    border-radius: 14px;
+    background: #161514;
+    border: 1px solid #423932;
+    border-left: 4px solid #ff9879;
+  }
+  .campus .acLesson p,
+  .campus .acCourse p {
+    margin: 6px 0;
+    font-size: 14px;
+  }
+  .campus .acLesson span {
+    font-size: 13px;
+    color: #cdbeb4;
+  }
+  .campus .acLesson.cancelled {
+    opacity: 0.65;
+    border-left-color: #9a9694;
+  }
+  .campus .acLesson.cancelled h3 {
+    text-decoration: line-through;
+  }
+  .campus .academics .acCheck,
+  .campus .acDays label {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    cursor: pointer;
+  }
+  .campus .academics input[type='checkbox'] {
+    width: 18px;
+    accent-color: #ff9879;
+  }
+  .campus .academics textarea {
+    resize: vertical;
+    padding: 14px;
+    border: 1px solid #51463f;
+    background: #141312;
+    color: inherit;
+    border-radius: 10px;
+    font: inherit;
+  }
+  .campus .academics :is([role='status'], [role='alert'], .acDates) {
+    background: #332720;
+    border-radius: 12px;
+    padding: 14px;
+    color: #ffbda7;
+  }
+  .campus .academics [data-lk-theme] button {
+    width: auto;
+  }
+  .campus .academics form {
+    gap: 14px;
+  }
+  @media (max-width: 600px) {
+    .campus .acNav {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .campus .acNav button {
+      padding: 12px 5px;
+    }
+    .campus .acStep button {
+      padding: 10px;
+    }
+  }
+  
