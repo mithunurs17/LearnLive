@@ -11,9 +11,11 @@ function entity(name, fields, indexes = []) {
 // Reuse User validation, password hashes and session versions in an isolated
 // collection. Public admin enumeration and role changes cannot reach these users.
 const schema = User.schema.clone();
-schema.remove(['email', 'role']);
+schema.remove(['email', 'role','publicRole']);
 schema.clearIndexes();
 schema.add({
+  role: {type:String,default:function(){return this.owner?'super_admin':'student'}},
+
   login: { type: String, required: true },
   contact: String,
   verifiedAt: Date,
@@ -135,7 +137,10 @@ export const AccessRequest = entity(
     [{ user: 1, createdAt: -1 }, {}],
   ],
 );
+export const AcademicPlan = entity('AcademicPlan',{institution:id, groups:[Object], courses:[Object], enrollments:[Object], slots:[Object]},[[{institution:1},{unique:true}]]);
+export const Session = entity('Session',{institution:id,slot:String,date:String,group:String,course:String,teacher:String,room:String,online:Boolean,starts:Date,ends:Date,cancelled:Boolean,moved:Boolean,registerAt:Date,registerBy:String},[[{institution:1,slot:1,date:1},{unique:true}],[{institution:1,starts:1},{}]]);
 export const models = [
+  AcademicPlan, Session,
   AccessRequest,
   CampusUser,
   Institution,
