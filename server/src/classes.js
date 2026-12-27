@@ -1,3 +1,5 @@
+import {DateTime} from 'luxon';
+import {AcademicPlan,Session} from './campusModels.js';
 import { z } from 'zod';
 import { AccessRequest, CampusUser, Institution, Membership, Roster } from './campusModels.js';
 
@@ -156,6 +158,20 @@ export function classes(router, { run, check, tx, audit, principal, id }) {
             409,
             'The class or instructor already has a lesson at this time.',
           );
+          const plan = await AcademicPlan.findOne({institution}).session(session);
+          if (plan) {
+            const groups = new Map(plan.groups.map(g=>[g.id,g]));
+            const scope = plan.groups.filter(g=>g.kind==='School' && g.grade===input.grade).map(g=>g.id);
+            const bookings = await Session.find({institution,ends:{$gt:new Date()},cancelled:{$ne:true},
+              $or:[{group:{$in:scope}},{teacher:actor.id}]}).session(session);
+            for(const booking of bookings){
+              const zone=groups.get(booking.group)?.zone || 'Asia/Kolkata';
+              const start=DateTime.fromJSDate(booking.starts,{zone});
+              const end=DateTime.fromJSDate(booking.ends,{zone});
+              check(start.weekday!==input.day || input.end<=start.toFormat('HH:mm') || input.start>=end.toFormat('HH:mm'),
+                409,'A dated lesson already uses this time.');
+            }
+          }
           school.periods.push({ ...input, teacher: actor.id });
         }
         await school.save({ session });
