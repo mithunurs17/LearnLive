@@ -137,3 +137,61 @@ test('student onboarding, class assignments, timetable and tenant boundaries', a
   assert.equal((await view(p)).tutors.length, 0);
   assert.equal((await view(p)).periods.length, 0);
 });
+test('Phase 2: academic roles, publication, reconciliation, transfers and scoped live entry',async()=>{
+ const {DateTime}=await import('luxon');
+ const {Session}=await import('../src/campusModels.js');
+ const {reconcile}=await import('../src/academics.js');
+ const school=await Institution.create({name:'Phase Two',code:'LL02',activatedAt:new Date()});
+ const url='institutions/'+school.id+'/academics';
+ async function person(role,grade){
+  const u=await CampusUser.create({name:role,login:randomUUID()+'@example.org',passwordHash:'!',verifiedAt:new Date()});
+  await Membership.create({institution:school.id,user:u.id,role,start:new Date(),status:'active'});
+  if(grade)await Roster.create({institution:school.id,user:u.id,studentId:u.id,grade});
+  return {id:u.id,token:jwt.sign({sub:u.id,ver:u.tokenVersion},process.env.JWT_SECRET,{issuer:'learnlive-institutions',audience:'campus'})};
+ }
+ const p=await person('principal'),a=await person('teacher'),b=await person('teacher'),s=await person('student',7),other=await person('student',8);
+ const post=(u,d,status=200)=>call(url,u.token,status,d);
+ const get=u=>call(url,u.token);
+ const now=DateTime.utc(),date=now.plus({days:1}).toISODate(),to=now.plus({days:25}).toISODate();
+ const groupBody={action:'group',year:'2026',kind:'School',grade:7,section:'A',from:now.toISODate(),to,zone:'UTC',days:[1,2,3,4,5,6,7],holidays:[now.plus({days:8}).toISODate()],breaks:[['12:00','13:00']]};
+ await post(a,groupBody,403);await post(p,groupBody);
+ const group=(await get(a)).groups[0].id;
+ const courseBody={action:'course',group,title:'Fractions',subject:'Maths',elective:false};
+ await post(s,courseBody,403);await post(a,courseBody);
+ const course=(await get(a)).courses[0].id;
+ assert.equal((await get(other)).courses.length,0);
+ const slot={course,date,weekly:true,until:to,online:true,room:'Hall',start:'09:00',end:'10:00'};
+ await post(b,{...slot,action:'preview'},403);
+ await post(a,{...slot,start:'11:30',end:'12:30',action:'preview'},409);
+ const {dates}=await post(a,{...slot,action:'preview'});
+ assert.equal(dates.length,3);
+ const publish = {...slot,action:'schedule',dates};
+ const sameSlot=await Promise.all([1,2].map(()=>fetch('http://127.0.0.1:'+server.address().port+'/api/'+url,{
+ method:'POST',headers:{Authorization:'Bearer '+a.token,'Content-Type':'application/json'},body:JSON.stringify(publish)
+ })));
+ assert.deepEqual(sameSlot.map(r=>r.status).sort(),[200,409]);
+ await post(a,{...slot,action:'preview'},409);
+ await post(a,{...slot,start:'10:00',end:'11:00',action:'preview'});
+ await reconcile(school.id);
+ assert.equal(await Session.countDocuments({institution:school.id}),3);
+ const week=now.weekday===7?1:0;
+ const weekOf=u=>call(url+'?week='+week,u.token);
+ const first=(await weekOf(s)).lessons[0];
+ assert.equal(first.subject,'Maths');assert.equal((await weekOf(other)).lessons.length,0);
+ await post(p,{action:'move',session:first.id,date,start:'10:00',end:'11:00',teacher:b.id,room:'B'});
+ assert.equal((await weekOf(b)).lessons[0].room,'B');
+ await post(a,{action:'cancel',session:first.id},403);
+ await post(b,{action:'cancel',session:first.id});
+ await reconcile(school.id);assert.equal((await weekOf(s)).lessons[0].cancelled,true);
+ await post(p,{...groupBody,kind:'College',programme:'BE',department:'ISE',section:'E1',grade:2});
+ const college=(await get(p)).groups[1].id;
+ await post(p,{action:'enroll',group:college,user:s.id,from:now.toISODate(),to});
+ assert.equal((await get(s)).courses.length,0);
+ const live=await Session.create({institution:school.id,course,group,slot:randomUUID(),date:now.toISODate(),teacher:a.id,starts:new Date(Date.now()-60000),ends:new Date(Date.now()+180000),online:true});
+ await call(url+'/join',other.token,403,{session:live.id});
+ const host=await call(url+'/join',a.token,200,{session:live.id});
+ assert.equal(jwt.decode(host.token).video.canPublish,true);
+ await post(b,{action:'register',session:live.id},409);
+ await post(a,{action:'register',session:live.id});
+ await post(a,{action:'cancel',session:live.id},409);
+});
