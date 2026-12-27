@@ -25,7 +25,7 @@ export const publicUser = (user) => ({
   id: user.id,
   name: user.name,
   email: user.email,
-  role: user.role,
+  role: user.publicRole || user.role,
   status: user.status,
   createdAt: user.createdAt
 });
@@ -362,7 +362,7 @@ router.get(
           req.query.role
         )
       ) {
-        filter.role = req.query.role;
+        filter.$or = [{publicRole:req.query.role},{publicRole:{$exists:false},role:req.query.role}];
       }
 
       if (
@@ -375,7 +375,7 @@ router.get(
 
       const [users, total] = await Promise.all([
         User.find(filter)
-          .select('name email role status createdAt')
+          .select('name email role publicRole status createdAt')
           .sort({ createdAt: -1 })
           .skip((page - 1) * limitN)
           .limit(limitN)
@@ -389,7 +389,7 @@ router.get(
           id: String(user._id),
           name: user.name,
           email: user.email,
-          role: user.role,
+          role: user.publicRole || user.role,
           status: user.status,
           createdAt: user.createdAt
         })),
@@ -425,7 +425,7 @@ router.get(
       }
 
       const user = await User.findById(id)
-        .select('name email role status createdAt')
+        .select('name email role publicRole status createdAt')
         .lean();
 
       if (!user) {
@@ -439,7 +439,7 @@ router.get(
           id: String(user._id),
           name: user.name,
           email: user.email,
-          role: user.role,
+          role: user.publicRole || user.role,
           status: user.status,
           createdAt: user.createdAt
         }
@@ -519,7 +519,9 @@ router.patch(
       }
 
       if (role !== undefined) {
-        user.role = role;
+        const hasCampusRole = user.publicRole && user.role !== user.publicRole;
+        if (user.publicRole) user.publicRole = role;
+        if (!hasCampusRole || role === 'admin') user.role = role;
       }
 
       if (status !== undefined) {
