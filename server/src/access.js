@@ -1,3 +1,4 @@
+import { syncRoles } from './roleSync.js';
 import { classes, currentTerm, grade, lockSchool, rosterGrade } from './classes.js';
 import { z } from 'zod';
 import { parse } from 'csv-parse/sync';
@@ -67,6 +68,7 @@ export function access(
       { $set: { open: false, state: 'granted' } },
       { session },
     );
+    await syncRoles(actor.id,session);
     await audit(session, actor.id, 'joined', institution);
     if (prior?.status === 'active') {
       await CampusUser.updateOne({ _id: actor.id }, { $inc: { tokenVersion: 1 } }, { session });
@@ -261,6 +263,7 @@ export function access(
             );
             check(old, 409, 'The previous principal has changed.');
             await CampusUser.updateOne({ _id: old.user }, { $inc: { tokenVersion: 1 } }, { session });
+            await syncRoles(old.user,session);
             await audit(session, actor.id, 'principal.replaced', institution, old.id);
           }
           await Institution.updateOne(
