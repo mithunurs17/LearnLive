@@ -1,4 +1,6 @@
+import { syncRoles } from './roleSync.js';
 import nodemailer from 'nodemailer';
+import { academics } from './academics.js';
 import { identity } from './identity.js';
 import { access } from './access.js';
 import { User } from './models.js';
@@ -414,6 +416,7 @@ router.post(
       }
       u.verifiedAt = new Date();
       await u.save({ session });
+      await syncRoles(u.id,session);
       return u;
     });
     return { token: sessionToken(user) };
@@ -454,6 +457,7 @@ const services = { run, limit, check, tx, audit, deliver, digest, sessionToken, 
 const verification = identity(router, services);
 router.use(['/platform', '/institutions', '/access'], identify);
 access(router, { ...services, ...verification });
+academics(router,services);
 const active = (user) => ({
   user,
   status: 'active',
@@ -506,6 +510,7 @@ router.post(
         ),
         409,
       );
+      await syncRoles(actor.id,session);
       await audit(session, actor.id, 'linked', null, user.id);
     });
   }),
@@ -571,6 +576,7 @@ router.post(
         { session },
       );
       check(school);
+      for (const uid of await Membership.distinct('user',{institution:school.id,status:'active'}).session(session)) await syncRoles(uid,session);
       await audit(session, actor.id, suspended ? 'suspended' : 'restored', school.id);
     });
   }),
@@ -912,6 +918,7 @@ router.post(
         { user: null, revoked: true },
         { session },
       );
+      await syncRoles(row.user,session);
       await audit(session, actor.id, 'revoked', institution, row.id);
     });
   }),
