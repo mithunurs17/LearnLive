@@ -1,9 +1,10 @@
+import { syncRoles } from './roleSync.js';
 import 'dotenv/config';
 import m from 'mongoose';
 import bcrypt from 'bcryptjs';
 import { models, CampusUser, Audit } from './campusModels.js';
 const mode = process.argv[2] || 'plan';
-if (!['plan', 'apply', 'rollback', 'owner', 'reset-owner'].includes(mode) || !process.env.MONGODB_URI)
+if (!['plan', 'apply', 'rollback','restore-public-roles', 'owner', 'reset-owner'].includes(mode) || !process.env.MONGODB_URI)
   throw Error('Set MONGODB_URI and use plan, apply, rollback, owner or reset-owner');
 await m.connect(process.env.MONGODB_URI, { autoIndex: false, autoCreate: false });
 try {
@@ -55,6 +56,17 @@ try {
       if (!names.includes(Model.collection.name)) await Model.createCollection();
       await Model.createIndexes();
     }
+  if (mode === 'apply') {
+    for await (const profile of CampusUser.find().select('_id').cursor())
+      await m.connection.transaction(session=>syncRoles(profile.id,session));
+  }
+  if (mode === 'restore-public-roles') {
+    // Run before deploying the old API, which used role for public authorization.
+    await m.connection.db.collection('users').updateMany(
+      {publicRole: {$in: ['student','instructor','admin']}},
+      [{$set: {role: '$publicRole'}}, {$unset: 'publicRole'}]
+    );
+  }
   if (mode === 'rollback') {
     const existing = models.filter((M) => names.includes(M.collection.name));
     for (const M of existing)
