@@ -1,3 +1,4 @@
+import { syncRoles } from './roleSync.js';
 import { randomInt, randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
@@ -263,6 +264,7 @@ export function identity(
           actor.tokenVersion++;
           actor.verifiedAt = new Date();
           await actor.save({ session });
+          await syncRoles(actor.id,session);
           await audit(session, actor.id, 'identity.migrated', null, user.id);
         } else actor = await profile(current, session, undefined, true);
         return { campusToken: sessionToken(actor, current) };
