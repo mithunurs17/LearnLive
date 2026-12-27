@@ -32,9 +32,10 @@ const userSchema = new Schema(
       select: false
     },
 
+    publicRole: {type:String,enum:['student','instructor','admin']},
     role: {
       type: String,
-      enum: ['student', 'instructor', 'admin'],
+      enum: ['student', 'instructor', 'admin','principal'],
       default: 'student',
       required: true
     },
