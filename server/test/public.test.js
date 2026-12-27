@@ -44,9 +44,9 @@ async function call(path, token, status = 200, body) {
     headers: {
       'x-forwarded-for': path.startsWith('platform')
         ? '192.0.2.1'
-        : path.startsWith('institutions')
+        : path.startsWith('institutions/') && !token ? '192.0.2.5' : path.startsWith('institutions')
           ? '192.0.2.2'
-          : '192.0.2.3',
+          : path.startsWith('access') ? '192.0.2.4' : '192.0.2.3',
       ...(token ? { authorization: 'Bearer ' + token } : {}),
       'content-type': 'application/json',
     },
@@ -340,6 +340,7 @@ if (process.env.TEST_CAMPUS !== 'true') {
     await activate(director);
     const adminPath = 'institutions/' + school._id;
     assert.equal((await call(adminPath, director.campusToken)).role, 'principal');
+    assert.equal((await User.findOne({email:director.email})).role,'principal');
     const signedInAgain = await post('auth/login', '', { email:director.email, password });
     assert.equal((await call(adminPath, signedInAgain.campusToken)).role, 'principal');
     const replaces = (await call('platform', owner)).principals.find(
@@ -425,7 +426,14 @@ if (process.env.TEST_CAMPUS !== 'true') {
     await post(path, f.campusToken, { otp });
     await post(path, f.campusToken, { otp }, 404);
     assert.equal((await call(A.path, f.campusToken)).role, 'teacher');
+    assert.equal((await User.findOne({email:f.email})).role,'instructor');
+    assert.equal((await call('auth/me',f.token)).user.role,'student');
+    await call('instructor/earnings',f.token,403);
     await call(A.path + '/admissions', f.campusToken, 403);
+    const membership=(await call(A.path,A.token)).members.find(m=>m.user?.name==='professor');
+    await post(A.path+'/revoke',A.token,{member:membership._id});
+    assert.equal((await User.findOne({email:f.email})).role,'student');
+    await call(A.path + '/admissions', f.campusToken, 404);
   });
   test('manual review, correction, resubmission, rejection and approval', async () => {
     await assignTeacher(7);
