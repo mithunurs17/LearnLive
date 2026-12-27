@@ -1,3 +1,4 @@
+import Academics from './Academics';
 import { Classes, GradeSelect, ClassTeachers } from "./Classes";
 import { storage, clearSession } from '../session';
 import { Onboarding, Admissions, Decision } from './Access';
@@ -140,6 +141,7 @@ function Invite({ owner, submit, principals = [] }) {
 export default function Campus() {
   const nav = useNavigate();
   const token = storage().getItem(key);
+  const [tab,setTab]=useState('Today');
   const [mine, setMine] = useState(null);
   const [me, setMe] = useState(null),
     [selected, select] = useState(() => sessionStorage.getItem('ll-focus') || ''),
@@ -254,6 +256,26 @@ export default function Campus() {
   }, [token]);
   const school = me?.schools.find((x) => x._id === selected);
   const path = (me?.owner ? '/platform/' : '/institutions/') + selected;
+  useEffect(()=>{
+    if (!school || me?.owner || busy) return;
+    let alive=true, running=false;
+    async function poll(){
+      if(!alive||running||document.hidden)return;
+      running=true;
+      try {
+        const classes=await request(path+'/classes');
+        if(!alive)return;
+        if(school.role==='principal')setClassState({id:selected,info:classes});
+        else setData(value=>value?{...value,classes,classesUnavailable:false}:value);
+      } catch(e) {
+        if(alive&&[401,403,404].includes(e.response?.status))task(refresh);
+      } finally {running=false}
+    }
+    const timer=setInterval(poll,15000);
+    window.addEventListener('focus',poll);
+    return ()=>{alive=false;clearInterval(timer);window.removeEventListener('focus',poll)};
+  },[selected,busy,school?.role]);
+  const weekly = school?.role==='principal' ? (classState.id===selected?classState.info?.periods:[]) : data?.classes?.periods;
   const pending = me?.owner ? me.pending.filter((i) => i.institution === selected) : data?.pending;
   function save(url, body, label = 'Saved', headers) {
     task(async (valid) => {
@@ -321,19 +343,13 @@ export default function Campus() {
         <p role="status">{busy ? 'Working…' : message}</p>
         <fieldset disabled={busy}>
           <>
-            {!me?.owner && school?.role === 'principal' && (
-              <ClassTeachers key={'assign-'+selected} school={school} save={save}
-                info={classState.id === selected ? classState.info : null}
-                failure={classState.id === selected ? classState.failure : null}
-                retry={() => task(refresh)} />
-            )}
-            {me && (
+            {me && (me.owner || tab==='Today') && (
               <Overview
                 me={me}
                 data={data}
                 selected={selected}
                 choose={(choice) => {
-                  select(choice);
+                  setTab('Today'); select(choice);
                   task((valid) => refresh(valid, choice));
                 }}
               />
@@ -346,7 +362,7 @@ export default function Campus() {
                     value={selected}
                     onChange={(e) => {
                       const value = e.target.value;
-                      select(value);
+                      setTab('Today'); select(value);
                       task((valid) => refresh(valid, value));
                     }}
                   >
@@ -362,15 +378,22 @@ export default function Campus() {
                 Refresh
               </button>
             </div>
-            {mine && (
+            {school && !me?.owner && <Academics key={'term-'+selected+'-'+school.role} {...{school,path,request,tab,setTab,weekly}} />}
+            {tab==='Class teachers' && !me?.owner && school?.role === 'principal' && (
+              <ClassTeachers key={'assign-'+selected} school={school} save={save}
+                info={classState.id === selected ? classState.info : null}
+                failure={classState.id === selected ? classState.failure : null}
+                retry={() => task(refresh)} />
+            )}
+            {mine && (!school || tab==='Institution' || mine.pendingInvitation || mine.invites.length>0 || mine.requests.some(r=>r.state==='otp')) && (
               <Onboarding mine={mine} save={save} request={request} reload={reload} joined={!!school} />
             )}
-            {data?.role === 'principal' && classState.id === selected && classState.info &&
+            {tab==='Timetable' && data?.role === 'principal' && classState.id === selected && classState.info &&
               <Classes key={'schedule-'+selected} data={{...data, classes:classState.info}} path={path} save={save} Decision={Decision} />}
-            {data?.classes && <Classes key={'schedule-'+selected} data={data} path={path} save={save} Decision={Decision} />}
+            {['Timetable','Student requests'].includes(tab) && data?.classes && <Classes tab={tab} key={'schedule-'+selected} data={data} path={path} save={save} Decision={Decision} />}
             {data?.classesUnavailable && <p role="status">Class information could not load. Select Refresh to retry.</p>}
             {data?.admissionsUnavailable && <p role="status">Admissions could not load. Select Refresh to retry.</p>}
-            {data?.admissions && (
+            {tab==='Admissions' && data?.admissions && (
               <Admissions
                 key={'admissions-' + selected}
                 path={path}
@@ -425,7 +448,7 @@ export default function Campus() {
             {me && !school && !me.owner && (
               <p>Join with an institution code, accept an invitation or continue independently.</p>
             )}
-            {school && (
+            {school && (me.owner || tab==='Institution') && (
               <div className="columns" key={selected}>
                 <section>
                   <small>
