@@ -73,7 +73,7 @@ export function ClassTeachers({ school, info, failure, retry, save }) {
   );
 }
 
-export function Classes({ data, path, save, Decision }) {
+export function Classes({ tab, data, path, save, Decision }) {
   const {
     role,
     classes: { tutors, periods, requests, ownGrade },
@@ -95,7 +95,7 @@ export function Classes({ data, path, save, Decision }) {
 
       {role === 'teacher' && (
         <>
-          <section>
+          {tab==='Student requests' && <section>
             <small>CLASS TEACHER</small>
             <h2>
               {tutors.length ? 'Class ' + tutors.map((t) => t.grade).join(', ') : 'Awaiting assignment'}
@@ -105,8 +105,8 @@ export function Classes({ data, path, save, Decision }) {
             {requests.map((row) => (
               <Decision key={row._id} row={row} save={save} path={path} />
             ))}
-          </section>
-          <section>
+          </section>}
+          {tab!=='Student requests' && <section>
             <h2>Add weekly lesson</h2>
             <p>Choose any class you teach. Times follow the school’s local clock.</p>
             <form onSubmit={submit('period')}>
@@ -138,10 +138,10 @@ export function Classes({ data, path, save, Decision }) {
               </div>
               <button>Add to timetable</button>
             </form>
-          </section>
+          </section>}
         </>
       )}
-      <section style={{ maxWidth: 'none', gridColumn: '1 / -1' }}>
+      {tab!=='Student requests' && <section style={{ maxWidth: 'none', gridColumn: '1 / -1' }}>
         <small>WEEKLY TIMETABLE</small>
         <h2>
           {role === 'student'
@@ -207,7 +207,7 @@ export function Classes({ data, path, save, Decision }) {
             )
           );
         })}
-      </section>
+      </section>}
     </div>
   );
 }
