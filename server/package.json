@@ -6,6 +6,7 @@
     "dev": "nodemon src/index.js",
     "start": "node src/index.js",
     "worker": "node src/workers/videoWorker.js",
+    "worker:academics": "node src/workers/academicWorker.js",
     "check:worker": "node --check src/workers/videoWorker.js && node --check src/courseRoutes.js && node --check src/studentRoutes.js",
     "check": "node --check src/index.js && node --check src/authRoutes.js && node --check src/middleware.js && node --check src/models.js"
   },
@@ -30,7 +31,8 @@
     "qrcode": "^1.5.4",
     "razorpay": "^2.9.5",
     "read-excel-file": "^9.3.32",
-    "zod": "^4.6.7"
+    "zod": "^4.6.7",
+    "luxon": "^3.7.2"
   },
   "devDependencies": {
     "nodemon": "^1.0.2"
